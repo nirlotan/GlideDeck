@@ -89,7 +89,7 @@ impl GlideDeckApp {
     /// used; `None` picks it automatically when a second display is connected.
     pub fn start_presenting(&mut self, ctx: &egui::Context, start: usize, presenter: Option<bool>) {
         if self.doc.path.is_empty() {
-            self.notify(ctx, "Add a frame first — every frame on the path is a slide");
+            self.notify(ctx, "Add a slide first: draw one with the Slide tool");
             return;
         }
         self.stop_text_edit();

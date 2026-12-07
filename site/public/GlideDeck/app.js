@@ -114,6 +114,13 @@
     });
   }
 
+  // --- Shortcuts: a Mac visitor sees the Mac keys (the markup carries the Windows ones). --------
+  if (/Mac/i.test(navigator.userAgent)) {
+    $$('.keys[data-mac]').forEach((keys) => {
+      keys.replaceChildren(...keys.dataset.mac.split(' ').map((key) => Object.assign(document.createElement('kbd'), { textContent: key })));
+    });
+  }
+
   // --- Download: offer the visitor's own system first. -----------------------------------------
   const files = {
     windows: { href: 'https://github.com/nirlotan/GlideDeck/releases/latest/download/GlideDeck-x64.msi', label: 'Download for Windows', file: 'GlideDeck-x64.msi, about 40 MB' },

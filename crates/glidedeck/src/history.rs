@@ -48,6 +48,11 @@ impl History {
         !self.undo.is_empty()
     }
 
+    /// True while `doc` holds an edit that is not an undo step yet (a gesture still in progress).
+    pub fn has_pending(&self, doc: &Document) -> bool {
+        *doc != self.committed
+    }
+
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }

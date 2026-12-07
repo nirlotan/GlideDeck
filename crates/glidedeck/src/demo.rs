@@ -95,7 +95,7 @@ pub fn demo_document() -> Document {
         &mut doc,
         "subtitle",
         "Subtitle",
-        ElementKind::Text(left_text(styled(&theme, TextRole::Caption, "Scroll to zoom. Space-drag to pan. Press F5 to play this canvas.", 34.0), 1040.0)),
+        ElementKind::Text(left_text(styled(&theme, TextRole::Caption, "Scroll to zoom. Space-drag to pan. Click Present to play this canvas.", 34.0), 1040.0)),
         at(LEFT + 520.0, -398.0, 1.0, 0.0),
     );
 

@@ -322,7 +322,7 @@ fn video_footage() {
         }
         rec.roll(&mut h, 0.8);
         rec.mark("share");
-        rec.click_label_contains(&mut h, "Share", 0.8);
+        rec.click_label_contains(&mut h, "Export", 0.8);
         rec.roll(&mut h, 0.5);
         for item in ["Web page (HTML)", "PDF", "PowerPoint (Morph)"] {
             rec.mark(item);

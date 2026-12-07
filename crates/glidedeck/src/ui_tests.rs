@@ -1088,7 +1088,7 @@ fn font_picker_lists_computer_fonts_and_sets_one() {
     let ElementKind::Text(t) = &h.state().doc.get("t").unwrap().kind else { unreachable!() };
     assert_eq!(t.font_family, family);
     // The web page export sits next to the other exports.
-    h.get_by_label_contains("Share").click();
+    h.get_by_label_contains("Export").click();
     h.run_steps(2);
     let _ = h.get_by_label_contains("Web page");
 }

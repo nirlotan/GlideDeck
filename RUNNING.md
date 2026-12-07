@@ -124,14 +124,24 @@ from PowerPoint appear here too.
 ### Updates
 
 **File → Check for updates** asks GitHub for the latest release. If there is a newer version,
-**Download** saves its installer to your Downloads folder (the `.msi` on Windows, the `.dmg`
-on macOS). **Install now** starts the installer, which upgrades GlideDeck in place; on macOS,
-drag the new app into Applications. GlideDeck makes no other network requests.
+**Update to …** downloads it, checks it, and gets it ready; **Restart GlideDeck** then closes
+the app (asking about unsaved work first), installs the new version and opens it again.
+
+- **On macOS** the new app is checked against Apple's signature, the developer team that signed
+  the copy you are running, and the release's SHA-256. It takes the place of the old app, which
+  moves to the Trash.
+- **On Windows** the `.msi` is checked against the release's SHA-256, and against the publisher
+  that signed the copy you are running once releases are code-signed. Windows Installer shows a
+  progress bar and asks once for permission, because GlideDeck is installed for all users.
+
+**Download the installer** saves the `.dmg` or `.msi` to your Downloads folder instead, to run
+yourself. That is also what happens when GlideDeck can't replace itself, for example when it
+runs straight from the disk image. GlideDeck makes no other network requests.
 
 ### Slides are frames
 
-- Pick the **Frame** tool on the tool rail (`F`), then drag on the canvas to draw a 16:9
-  frame (hold Alt for any aspect ratio). Click instead of dragging to get a default-sized
+- Pick the **Slide** tool on the tool rail (`F`), then drag on the canvas to draw a 16:9
+  slide frame (hold Alt, or Option on a Mac, for any aspect ratio). Click instead of dragging to get a default-sized
   frame. **New slide from this view** (Ctrl/⌘+Shift+F, or `+` on the path strip) frames
   exactly what you're looking at.
 - Each new frame is added to the presentation path and appears as a slide thumbnail.
@@ -239,7 +249,7 @@ as the editor does.
 
 ### Presenting
 
-**Present** (F5 from the start, Shift+F5 from the current slide) goes fullscreen.
+**Present** (F5 from the start, Shift+F5 from the current slide; on a Mac ⇧⌘Return and ⌘Return, and F5 works too) goes fullscreen.
 → / Space / PageDown / click advance; ← / PageUp / right-click go back; Home / End jump;
 **B** or **W** blacks or whites out the screen; Esc ends the show. The mouse wheel still
 zooms freely, and the next step returns to the path.
@@ -255,7 +265,7 @@ audience view fullscreen on that display. Your screen becomes the presenter cons
 - Previous / Next, Black / White screen, **Swap displays** (if the show landed on the
   wrong screen) and End show.
 
-Keys and clickers work in either window. **Alt+F5** (the caret next to Present → Presenter view) opens
+Keys and clickers work in either window. **Alt+F5**, or **⌥Return** on a Mac (the caret next to Present → Presenter view), opens
 presenter view on a single display too, for rehearsing: the console runs the show in its
 NOW pane (click it to advance). **Open audience window** adds a slides-only window you can
 drag to a projector or share in a video call, and then make fullscreen. Write the notes in
@@ -388,17 +398,17 @@ rotation, so you can zoom in and build nested "worlds".
 
 ### Exporting
 
-- **Share → PowerPoint (Morph)…** (or File → Export PowerPoint (Morph)…) writes a `.pptx` with one 16:9
+- **Export → PowerPoint (Morph)…** (or File → Export → PowerPoint (Morph)…) writes a `.pptx` with one 16:9
   slide per step. SVGs are embedded natively (with a PNG fallback for older Office), and
   videos are embedded with a poster frame (click to play in PowerPoint). Every object keeps its identity as a shape named `!!<id>`, and slides are
   linked with PowerPoint's **Morph** transition, so PowerPoint itself animates the zooms,
   pans and rotations. Invisible frames are left out; bordered or filled frames are
   exported as shapes. Requires PowerPoint 2019 / Microsoft 365, or PowerPoint for Mac
   16.x. Older versions show a fade instead.
-- **Share → PDF…** (or File → Export PDF…) writes one page per slide on the path, rendered
+- **Export → PDF…** (or File → Export → PDF…) writes one page per slide on the path, rendered
   exactly as in the show (2560 px wide images). It's handy for sharing a handout or
   printing.
-- **Share → Web page (HTML)…** (or File → Export web page (HTML)…) writes a single `.html` file
+- **Export → Web page (HTML)…** (or File → Export → Web page (HTML)…) writes a single `.html` file
   that plays the show in any modern browser exactly as the app does. The page carries the
   vectors the app draws (text as glyph outlines, so no fonts are needed), embedded images
   and SVGs, and a player that reproduces the camera (all transition styles), builds,
@@ -406,7 +416,7 @@ rotation, so you can zoom in and build nested "worlds".
   the app, with a Canvas 2D fallback. Videos are copied to a `<name>_media` folder next to
   the page. Keys: → / Space / click next, ← back, Home / End, F fullscreen, ? help; the
   mouse wheel zooms, and touch swipes work on phones and tablets.
-- **Share → This view as PNG…** (or File → Export view as PNG…) saves the current view at 2× resolution.
+- **Export → This view as PNG…** (or File → Export → This view as PNG…) saves the current view at 2× resolution.
 
 ### Importing PowerPoint
 

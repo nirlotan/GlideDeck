@@ -249,7 +249,7 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            ui.label(RichText::new("Each template is a complete zooming story with a theme, frames and a path. Make it yours.").color(p.text_muted));
+            ui.label(RichText::new("Each template is a complete zooming story with a theme, slides and a path. Make it yours.").color(p.text_muted));
             ui.add_space(6.0);
             let size = egui::vec2(240.0, 135.0);
             let cols = 4;
@@ -429,7 +429,7 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
             }
             ui.horizontal(|ui| {
                 let warnings = issues.iter().filter(|i| i.level == Level::Warning).count();
-                ui.label(RichText::new(format!("{} issues · {warnings} to fix", issues.len())).color(p.text_muted));
+                ui.label(RichText::new(format!("{} {} · {warnings} to fix", issues.len(), if issues.len() == 1 { "issue" } else { "issues" })).color(p.text_muted));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if issues.iter().any(|i| i.fix.is_some()) && ui.button(format!("{}  Fix all", icon::MAGIC_WAND)).clicked() {
                         fix_all = true;

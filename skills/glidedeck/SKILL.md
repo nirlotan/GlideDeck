@@ -117,8 +117,8 @@ Follow this workflow:
    off-topic icons. Shorten text rather than shrinking it. (Renders show each
    slide fully built: animations don't hide anything there.)
 8. **Finish.** Tell the user where the project file is. Mention they can
-   present it with F5; with a second display, presenter view shows the speaker
-   notes (Alt+F5 rehearses with them on one screen). Offer `export_pptx`
+   present it with the Present button (F5 on Windows, ⇧⌘Return on a Mac); with a second display, presenter view shows the speaker
+   notes (Alt+F5, or ⌥Return on a Mac, rehearses with them on one screen). Offer `export_pptx`
    for PowerPoint, `export_pdf` for a PDF, `export_html` for a web page that
    plays the whole show in a browser with every effect intact (the best way to
    share it with people who don't have GlideDeck), and `open_in_editor` to open it in
@@ -202,7 +202,12 @@ Notes:
 ## Without the MCP server: the `glidedeck` CLI
 
 When the tools are not available, but a terminal is, the same operations
-exist as commands. `glidedeck` is on PATH after installing GlideDeck:
+exist as commands. The Windows installer adds `glidedeck` to PATH (open a
+new terminal after installing). The macOS DMG does not: substitute
+`"/Applications/GlideDeck.app/Contents/MacOS/GlideDeck"` for `glidedeck`
+in the commands below. If installed in your user's Applications folder,
+use `"$HOME/Applications/GlideDeck.app/Contents/MacOS/GlideDeck"` instead.
+Run the executable inside the bundle, not the `.app` folder; no `sudo` is needed.
 
 ```bash
 glidedeck new talk.glide.json --template roadmap   # create from a template

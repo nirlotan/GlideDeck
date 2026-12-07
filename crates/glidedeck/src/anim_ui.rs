@@ -226,11 +226,11 @@ impl GlideDeckApp {
             self.doc.path[s].builds = builds;
         }
         if count == 0 {
-            self.notify(ctx, "Nothing to animate: add objects inside the slide's frame");
+            self.notify(ctx, "Nothing to animate: put objects on the slide first");
         } else if let [s] = steps[..] {
             self.preview_animations(ctx, s, 0);
         } else {
-            self.notify(ctx, format!("Animated {count} objects on {} slides. Press F5 to see them", steps.len()));
+            self.notify(ctx, format!("Animated {count} objects on {} slides. Present to see them", steps.len()));
         }
     }
 

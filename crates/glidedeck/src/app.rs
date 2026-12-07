@@ -30,7 +30,7 @@ impl Tool {
         match self {
             Tool::Select => "Select",
             Tool::Hand => "Hand",
-            Tool::Frame => "Frame",
+            Tool::Frame => "Slide",
             Tool::Rect => "Rectangle",
             Tool::Ellipse => "Ellipse",
             Tool::Text => "Text",
@@ -172,6 +172,27 @@ pub const SC_ZOOM_OUT: KeyboardShortcut = sc(Modifiers::COMMAND, Key::Minus);
 pub const SC_FRAME_VIEW: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::F);
 pub const SC_PRESENT: KeyboardShortcut = sc(Modifiers::NONE, Key::F5);
 pub const SC_PRESENT_HERE: KeyboardShortcut = sc(Modifiers::SHIFT, Key::F5);
+
+/// True on macOS, where shortcuts and key names follow Apple's conventions.
+pub const MAC: bool = cfg!(target_os = "macos");
+
+// F5, Shift+F5 and Alt+F5 start the show on every OS, as in PowerPoint for Windows. A Mac's
+// F-keys are media keys unless Fn is held, so macOS also takes PowerPoint for Mac's
+// Shift+Cmd+Return, Cmd+Return and Option+Return, and those are the ones its menus show.
+pub const SC_PRESENT_MAC: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Enter);
+pub const SC_PRESENT_HERE_MAC: KeyboardShortcut = sc(Modifiers::COMMAND, Key::Enter);
+pub const SC_PRESENTER_MAC: KeyboardShortcut = sc(Modifiers::ALT, Key::Enter);
+/// The shortcut sheet: F1 everywhere (the Windows help key), and Cmd+/ on macOS.
+pub const SC_HELP: KeyboardShortcut = sc(Modifiers::NONE, Key::F1);
+pub const SC_HELP_MAC: KeyboardShortcut = sc(Modifiers::COMMAND, Key::Slash);
+
+// The shortcut each OS shows in menus, tooltips and the shortcut sheet.
+pub const SHOWN_PRESENT: KeyboardShortcut = if MAC { SC_PRESENT_MAC } else { SC_PRESENT };
+pub const SHOWN_PRESENT_HERE: KeyboardShortcut = if MAC { SC_PRESENT_HERE_MAC } else { SC_PRESENT_HERE };
+pub const SHOWN_PRESENTER: KeyboardShortcut = if MAC { SC_PRESENTER_MAC } else { SC_PRESENTER };
+pub const SHOWN_HELP: KeyboardShortcut = if MAC { SC_HELP_MAC } else { SC_HELP };
+/// Redo is Ctrl+Y on Windows and Shift+Cmd+Z on macOS; both always work.
+pub const SHOWN_REDO: KeyboardShortcut = if cfg!(target_os = "windows") { SC_REDO_ALT } else { SC_REDO };
 /// A show to start as soon as the window opens.
 #[derive(Clone, Copy, Debug)]
 pub struct StartShow {
@@ -573,7 +594,7 @@ impl GlideDeckApp {
             scale: 1.0 / self.camera.zoom,
             rotation: self.camera.rotation.to_degrees(),
         };
-        el.name = format!("Frame {}", self.doc.elements.iter().filter(|e| e.kind.is_frame()).count() + 1);
+        el.name = format!("Slide {}", self.doc.elements.iter().filter(|e| e.kind.is_frame()).count() + 1);
         let id = self.doc.add(el);
         self.insert_step(&id);
         self.selection = vec![id.clone()];
@@ -620,7 +641,7 @@ impl GlideDeckApp {
         let center = glam::DVec2::from_angle(rot).rotate(b.center());
         let mut el = Element::new(ElementKind::Frame(Frame::widescreen(w)));
         el.transform = Transform { x: center.x, y: center.y, scale: 1.0, rotation: rot.to_degrees() };
-        el.name = format!("Frame {}", self.doc.elements.iter().filter(|e| e.kind.is_frame()).count() + 1);
+        el.name = format!("Slide {}", self.doc.elements.iter().filter(|e| e.kind.is_frame()).count() + 1);
         // Frames sit beneath what they group.
         let id = self.doc.add(el);
         if let Some(i) = self.doc.index_of(&id) {
@@ -1059,7 +1080,7 @@ impl GlideDeckApp {
 
     fn export_pdf(&mut self, ctx: &egui::Context) {
         if self.doc.path.is_empty() {
-            self.notify(ctx, "Add a frame first — every frame on the path is a page");
+            self.notify(ctx, "Add a slide first: every slide becomes a page");
             return;
         }
         let name = if self.doc.title.trim().is_empty() { "Presentation".to_owned() } else { self.doc.title.clone() };
@@ -1074,7 +1095,7 @@ impl GlideDeckApp {
 
     fn export_html(&mut self, ctx: &egui::Context) {
         if self.doc.path.is_empty() {
-            self.notify(ctx, "Add a frame first — every frame on the path is a slide");
+            self.notify(ctx, "Add a slide first: draw one with the Slide tool");
             return;
         }
         let name = if self.doc.title.trim().is_empty() { "Presentation".to_owned() } else { self.doc.title.clone() };
@@ -1200,6 +1221,19 @@ impl GlideDeckApp {
                     actions.push(Action::FormatText(f));
                 }
             }
+            if MAC {
+                // Before the plain Enter below, which would also take these.
+                for (s, a) in [
+                    (SC_PRESENT_MAC, Action::Present { from_start: true }),
+                    (SC_PRESENT_HERE_MAC, Action::Present { from_start: false }),
+                    (SC_PRESENTER_MAC, Action::PresenterView { from_start: false }),
+                    (SC_HELP_MAC, Action::ToggleShortcuts),
+                ] {
+                    if i.consume_shortcut(&s) {
+                        actions.push(a);
+                    }
+                }
+            }
             let table = [
                 (SC_REDO, Action::Redo),
                 (SC_UNDO, Action::Undo),
@@ -1281,15 +1315,24 @@ impl GlideDeckApp {
     }
 
     fn handle_close(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.is_dirty() {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if !self.allow_close && self.is_dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             // With AutoSave on, a presentation that has a file just saves.
             let autosaved = self.autosave.enabled && self.path.is_some() && self.save();
             if autosaved || self.confirm_discard() {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                // Staying open: an update waiting for this restart keeps waiting.
+                self.updater.cancel_restart();
             }
+            return;
         }
+        // The window is closing: an update the user asked to restart for installs now.
+        self.updater.finish_on_exit();
     }
 
     /// Renders the canvas into the offscreen target and returns the texture.

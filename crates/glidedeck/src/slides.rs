@@ -3,7 +3,7 @@
 //! Thumbnails are rendered by the same GPU canvas renderer and refreshed when
 //! the document changes.
 
-use crate::app::{Action, GlideDeckApp};
+use crate::app::{Action, GlideDeckApp, SC_FRAME_VIEW};
 use crate::theme::{self, icon};
 use eframe::egui::{self, Color32, RichText, Sense, StrokeKind};
 use eframe::wgpu;
@@ -114,24 +114,23 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
             ui.label(RichText::new("Path").font(theme::semibold(14.0)));
             let stops = match (n, app.current_step) {
-                (0, _) => "No stops yet".to_owned(),
-                (_, Some(i)) => format!("Stop {} of {n}", i + 1),
-                (1, None) => "1 stop".to_owned(),
-                (_, None) => format!("{n} stops"),
+                (0, _) => "No slides yet".to_owned(),
+                (_, Some(i)) => format!("Slide {} of {n}", i + 1),
+                (1, None) => "1 slide".to_owned(),
+                (_, None) => format!("{n} slides"),
             };
             ui.label(RichText::new(stops).size(11.5).color(p.text_muted));
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if crate::shell::icon_button(ui, icon::PLUS, "New slide", false, true, 30.0).on_hover_text("New slide from the current view (Ctrl+Shift+F)").clicked() {
-                    out.push(Action::FrameFromView);
-                }
-                if crate::shell::icon_button(ui, icon::PATH, "Arrange", app.arrange_dialog.is_some(), n > 0, 30.0)
-                    .on_hover_text("Arrange slides: spiral, orbits, tree, zoom tunnel, carousel…")
-                    .clicked()
-                {
-                    out.push(Action::ShowArrange);
-                }
-            });
+            let new_tip = format!("New slide from the current view ({})", crate::shell::key_text(ui.ctx(), &SC_FRAME_VIEW));
+            if strip_button(ui, icon::PLUS, "New slide", false, true).on_hover_text(new_tip).clicked() {
+                out.push(Action::FrameFromView);
+            }
+            if strip_button(ui, icon::PATH, "Arrange", app.arrange_dialog.is_some(), n > 0)
+                .on_hover_text("Arrange slides: spiral, orbits, tree, zoom tunnel, carousel…")
+                .clicked()
+            {
+                out.push(Action::ShowArrange);
+            }
         });
         let (line, _) = ui.allocate_exact_size(egui::vec2(13.0, THUMB.y + 20.0), Sense::hover());
         ui.painter().vline(line.center().x, line.y_range(), egui::Stroke::new(1.0, p.border));
@@ -221,11 +220,15 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                         // Animation badge: how many objects animate on the slide.
                         let builds = app.doc.path[i].builds.len();
                         if builds > 0 {
-                            let text = format!("{} {builds}", icon::STAR);
+                            let text = format!("{} {builds}", icon::MAGIC_WAND);
                             let w = 20.0 + 7.0 * builds.to_string().len() as f32;
                             let badge = egui::Rect::from_min_size(rect.right_bottom() + egui::vec2(-w - 5.0, -22.0), egui::vec2(w, 17.0));
                             ui.painter().rect_filled(badge, 5, Color32::from_black_alpha(150));
                             ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(10.5), Color32::WHITE);
+                            if ui.rect_contains_pointer(badge) {
+                                let what = if builds == 1 { "1 animation".to_owned() } else { format!("{builds} animations") };
+                                resp.clone().on_hover_text(format!("{what} on this slide · edit them in the Animate tab"));
+                            }
                         }
 
                         // Number and name under the thumbnail.
@@ -270,7 +273,7 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                                 ui.close();
                             }
                             ui.separator();
-                            if ui.button(format!("{}  Remove from path", icon::X)).on_hover_text("The frame stays on the canvas").clicked() {
+                            if ui.button(format!("{}  Remove from path", icon::X)).on_hover_text("The slide's frame and content stay on the canvas").clicked() {
                                 out.push(Action::RemoveStep(i));
                                 ui.close();
                             }
@@ -304,6 +307,25 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
     out
 }
 
+/// A small labelled button under the strip's heading: an icon with its name beside it.
+fn strip_button(ui: &mut egui::Ui, glyph: &str, label: &str, selected: bool, enabled: bool) -> egui::Response {
+    let p = theme::palette(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(86.0, 22.0), if enabled { Sense::click() } else { Sense::hover() });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let hovered = enabled && resp.hovered();
+    if selected || hovered {
+        ui.painter().rect_filled(rect, 6, if selected { p.accent_soft } else { ui.visuals().widgets.hovered.bg_fill });
+    }
+    let fg = match (enabled, selected) {
+        (false, _) => p.text_muted.gamma_multiply(0.55),
+        (true, true) => p.accent,
+        (true, false) => p.text,
+    };
+    ui.painter().text(rect.left_center() + egui::vec2(5.0, 0.0), egui::Align2::LEFT_CENTER, glyph, egui::FontId::proportional(13.0), fg);
+    ui.painter().text(rect.left_center() + egui::vec2(24.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(11.5), fg);
+    if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+}
+
 fn empty_state(ui: &mut egui::Ui, out: &mut Vec<Action>) {
     let p = theme::palette(ui.ctx());
     ui.add_space(8.0);
@@ -311,10 +333,10 @@ fn empty_state(ui: &mut egui::Ui, out: &mut Vec<Action>) {
     ui.add_space(10.0);
     ui.vertical(|ui| {
         ui.label(RichText::new("No slides yet").font(theme::semibold(14.0)));
-        ui.label(RichText::new("Draw frames on the canvas to build your path. Frames are invisible in the show unless you give them a border.").size(12.0).color(p.text_muted));
+        ui.label(RichText::new("Draw slides on the canvas to build your path. A slide's outline is invisible in the show unless you give it a border.").size(12.0).color(p.text_muted));
         ui.add_space(4.0);
         if ui
-            .add(egui::Button::new(RichText::new(format!("{}  Frame current view", icon::PLUS)).color(p.on_accent)).fill(p.accent).corner_radius(8))
+            .add(egui::Button::new(RichText::new(format!("{}  New slide from this view", icon::PLUS)).color(p.on_accent)).fill(p.accent).corner_radius(8))
             .clicked()
         {
             out.push(Action::FrameFromView);

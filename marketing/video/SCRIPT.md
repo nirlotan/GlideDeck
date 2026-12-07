@@ -76,7 +76,7 @@ Voice: Jessica (ElevenLabs, `eleven_multilingual_v2`), read one line at a time f
 | 5 | The idea | Start with the big picture. Fly into the detail. A million times deeper, still razor sharp. Pull back, and everyone knows exactly where they are. | Real show footage: overview, slab fly-in, portal deep zoom, back out |
 | 6 | Proof | In a Harvard study, audiences rated zooming presentations more engaging and more persuasive than slides. | Big type, with the citation in small print |
 | 7 | Flow 1 | Got a PowerPoint? Drop it in. One click makes it a spiral, an orbit, a carousel. | Real editor footage: import, Arrange dialog, the canvas reshapes |
-| 8 | Flow 2 | Animate a slide in one click. Then share it as a web page, a PDF, or back to PowerPoint. | Real editor footage: Auto-animate, Share menu |
+| 8 | Flow 2 | Animate a slide in one click. Then share it as a web page, a PDF, or back to PowerPoint. | Real editor footage: Auto-animate, Export menu |
 | 9 | Values | No account. No cloud. No subscription. Free, open source, and it runs entirely on your computer. | Three "no" stamps, then three yellow badges |
 | 10 | Close | Stop flipping. Start flying. GlideDeck. Free on GitHub. | Wordmark, download line, github.com/nirlotan/GlideDeck |
 

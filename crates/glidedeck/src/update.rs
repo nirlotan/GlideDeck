@@ -3,8 +3,25 @@
 //! The update check asks GitHub for the latest release (the only time
 //! GlideDeck goes online, and only when you click), compares versions, and
 //! downloads the installer for this platform (the .msi on Windows, the .dmg
-//! on macOS) to the Downloads folder. Requests go through the system's
-//! `curl`, which ships with Windows 10+ and macOS.
+//! on macOS). Requests go through the system's `curl`, which ships with
+//! Windows 10+ and macOS.
+//!
+//! "Update" then installs it without the user running an installer:
+//!
+//! - **macOS**: the new app is checked (Apple's signature, the same developer
+//!   team as the running app, the release's SHA-256), copied next to the
+//!   running bundle, and swapped in when GlideDeck closes. The old version
+//!   goes to the Trash and the new one opens.
+//! - **Windows**: the .msi is checked (the release's SHA-256, and the same
+//!   Authenticode signer as the running program once releases are signed),
+//!   and when GlideDeck closes Windows Installer upgrades it with a progress
+//!   bar only, then GlideDeck opens again. The installer is per-machine, so
+//!   Windows asks for permission once.
+//!
+//! Where that isn't possible (the app runs from a read-only place, or from a
+//! build folder), the installer is downloaded to the Downloads folder for the
+//! user to run, as before. Either way the file is the release's own .dmg or
+//! .msi, fetched from its GitHub download address.
 
 use crate::app::GlideDeckApp;
 use crate::theme::{self, icon};
@@ -25,21 +42,46 @@ pub enum UpdateState {
     Idle,
     Checking,
     UpToDate { latest: String },
-    Available { version: String, notes_url: String, asset: Option<(String, String)> },
+    Available { version: String, notes_url: String, asset: Option<Asset> },
     Downloading { version: String, name: String },
     Downloaded { version: String, path: PathBuf },
+    /// An in-place update on its way: downloading, checking, getting ready.
+    Preparing { version: String, step: String },
+    /// Checked and waiting: closing GlideDeck installs it and opens the new version.
+    Ready { version: String, plan: InstallPlan },
     Failed(String),
+}
+
+/// A release file for this platform.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asset {
+    pub name: String,
+    pub url: String,
+    /// The release's `<name>.sha256` file, when it has one.
+    pub sha256_url: Option<String>,
+}
+
+/// What finishes an update once GlideDeck has closed.
+#[allow(dead_code)] // each variant is built on one system only
+#[derive(Clone, Debug, PartialEq)]
+pub enum InstallPlan {
+    /// macOS: `staged` (a checked copy of the new app) takes the place of `bundle`.
+    MacSwap { staged: PathBuf, bundle: PathBuf },
+    /// Windows: Windows Installer upgrades from `msi`, then `exe` starts again.
+    WindowsMsi { msi: PathBuf, exe: PathBuf },
 }
 
 /// The About / update window and its background work.
 pub struct Updater {
     pub open: bool,
     state: Arc<Mutex<UpdateState>>,
+    /// The user chose "Restart": the update installs when the window closes.
+    restart: bool,
 }
 
 impl Default for Updater {
     fn default() -> Self {
-        Updater { open: false, state: Arc::new(Mutex::new(UpdateState::Idle)) }
+        Updater { open: false, state: Arc::new(Mutex::new(UpdateState::Idle)), restart: false }
     }
 }
 
@@ -64,14 +106,62 @@ impl Updater {
                 let v: Value = serde_json::from_slice(&body).map_err(|e| format!("unexpected reply from GitHub: {e}"))?;
                 Ok(evaluate(&v, VERSION))
             });
-            Self::set(&state, result.unwrap_or_else(UpdateState::Failed));
+            Self::set(&state, result.unwrap_or_else(|e| UpdateState::Failed(format!("Couldn't check for updates: {e}"))));
             ctx.request_repaint();
         });
     }
 
+    /// Downloads an available update, checks it and gets it ready to install on restart.
+    pub fn update(&self, ctx: &egui::Context) {
+        let UpdateState::Available { version, asset: Some(asset), .. } = self.state() else { return };
+        let state = self.state.clone();
+        let step = |s: &str| Self::set(&state, UpdateState::Preparing { version: version.clone(), step: s.to_owned() });
+        step(&format!("Downloading {}…", asset.name));
+        let ctx = ctx.clone();
+        let state = self.state.clone();
+        std::thread::spawn(move || {
+            let step = |s: &str| {
+                Self::set(&state, UpdateState::Preparing { version: version.clone(), step: s.to_owned() });
+                ctx.request_repaint();
+            };
+            let result = prepare(&asset, &version, &step);
+            Self::set(
+                &state,
+                match result {
+                    Ok(plan) => UpdateState::Ready { version: version.clone(), plan },
+                    Err(e) => UpdateState::Failed(format!("Couldn't update: {e}")),
+                },
+            );
+            ctx.request_repaint();
+        });
+    }
+
+    /// "Restart" was chosen: install when the window closes.
+    pub fn restart_when_closed(&mut self) {
+        self.restart = true;
+    }
+
+    /// The close was called off (unsaved work, and the user chose to stay).
+    pub fn cancel_restart(&mut self) {
+        self.restart = false;
+    }
+
+    /// The window is closing. If a restart was asked for, hand the ready update to a
+    /// small background helper that waits for GlideDeck to exit, installs and reopens it.
+    pub fn finish_on_exit(&mut self) {
+        if !std::mem::take(&mut self.restart) {
+            return;
+        }
+        if let UpdateState::Ready { plan, .. } = self.state()
+            && let Err(e) = plan.install_after_exit(std::process::id())
+        {
+            log::error!("could not start the update: {e}");
+        }
+    }
+
     /// Downloads the installer of an available update to the Downloads folder.
     pub fn download(&self, ctx: &egui::Context) {
-        let UpdateState::Available { version, asset: Some((name, url)), .. } = self.state() else { return };
+        let UpdateState::Available { version, asset: Some(Asset { name, url, .. }), .. } = self.state() else { return };
         let state = self.state.clone();
         Self::set(&state, UpdateState::Downloading { version: version.clone(), name: name.clone() });
         let ctx = ctx.clone();
@@ -88,7 +178,7 @@ impl Updater {
                 Ok(()) => Self::set(&state, UpdateState::Downloaded { version, path }),
                 Err(e) => {
                     let _ = std::fs::remove_file(&part);
-                    Self::set(&state, UpdateState::Failed(format!("download failed: {e}")));
+                    Self::set(&state, UpdateState::Failed(format!("Couldn't download the update: {e}")));
                 }
             }
             ctx.request_repaint();
@@ -172,7 +262,315 @@ pub fn evaluate(release: &Value, current: &str) -> UpdateState {
         })
         .unwrap_or_default();
     let notes_url = release["html_url"].as_str().map(str::to_owned).unwrap_or_else(|| format!("{REPO_URL}/releases/latest"));
-    UpdateState::Available { version: latest, notes_url, asset: pick_asset(&assets, std::env::consts::OS, std::env::consts::ARCH) }
+    let asset = pick_asset(&assets, std::env::consts::OS, std::env::consts::ARCH).map(|(name, url)| {
+        let checksum = format!("{name}.sha256").to_lowercase();
+        let sha256_url = assets.iter().find(|(n, _)| n.to_lowercase() == checksum).map(|(_, u)| u.clone());
+        Asset { name, url, sha256_url }
+    });
+    UpdateState::Available { version: latest, notes_url, asset }
+}
+
+// --- installing in place ----------------------------------------------------------------
+
+/// Whether this copy of GlideDeck can replace itself, or why not.
+pub fn can_update_in_place() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::running_bundle().map(|_| ())
+    }
+    #[cfg(windows)]
+    {
+        std::env::current_exe().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Err("in-place updates are for Windows and macOS".into())
+    }
+}
+
+/// Downloads the release file, checks it, and stages the install.
+fn prepare(asset: &Asset, version: &str, step: &dyn Fn(&str)) -> Result<InstallPlan, String> {
+    can_update_in_place()?;
+    let dir = std::env::temp_dir().join(format!("glidedeck-update-{version}"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join(&asset.name);
+    let part = dir.join(format!("{}.part", asset.name));
+    curl(&["-sSfL", "--max-time", "900", "-o", &part.to_string_lossy(), &asset.url]).map_err(|e| format!("the download failed ({e})"))?;
+    std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+
+    step("Checking the download…");
+    // The release's own checksum, when it publishes one.
+    let hash_ok = match &asset.sha256_url {
+        Some(url) => {
+            let listed = curl(&["-sSfL", "--max-time", "30", url]).map_err(|e| format!("couldn't get the release's checksum ({e})"))?;
+            let listed = parse_sha256(&String::from_utf8_lossy(&listed)).ok_or("the release's checksum file is not a SHA-256")?;
+            if sha256_of(&file)? != listed {
+                let _ = std::fs::remove_file(&file);
+                return Err("the download doesn't match the release's checksum, so it was discarded".into());
+            }
+            true
+        }
+        None => false,
+    };
+
+    step("Getting it ready…");
+    stage(&file, &dir, hash_ok)
+}
+
+/// The hex digest at the start of a `sha256sum`-style line ("<hex>  <file name>").
+pub fn parse_sha256(text: &str) -> Option<String> {
+    let hex = text.split_whitespace().next()?.to_lowercase();
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
+}
+
+/// A file's SHA-256, from the tool each system ships (`shasum`, `certutil`).
+fn sha256_of(path: &std::path::Path) -> Result<String, String> {
+    let p = path.to_string_lossy().into_owned();
+    let out = if cfg!(windows) { run("certutil", &["-hashfile", &p, "SHA256"])? } else { run("shasum", &["-a", "256", &p])? };
+    // certutil prints the digest on its own line (older versions space the bytes out).
+    out.lines().filter_map(|l| parse_sha256(&l.replace(' ', ""))).next().or_else(|| parse_sha256(&out)).ok_or_else(|| "couldn't compute the download's checksum".into())
+}
+
+/// Runs a system tool and returns what it printed (stdout, then stderr).
+fn run(program: &str, args: &[&str]) -> Result<String, String> {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().map_err(|e| format!("could not run {program}: {e}"))?;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if out.status.success() { Ok(text) } else { Err(text.trim().to_owned()) }
+}
+
+#[cfg(target_os = "macos")]
+fn stage(dmg: &std::path::Path, dir: &std::path::Path, _hash_ok: bool) -> Result<InstallPlan, String> {
+    let bundle = mac::running_bundle()?;
+    let staged = mac::stage(dmg, &bundle, &dir.join("mount"))?;
+    Ok(InstallPlan::MacSwap { staged, bundle })
+}
+
+#[cfg(windows)]
+fn stage(msi: &std::path::Path, _dir: &std::path::Path, hash_ok: bool) -> Result<InstallPlan, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    win::verify(msi, &exe, hash_ok)?;
+    Ok(InstallPlan::WindowsMsi { msi: msi.to_owned(), exe })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn stage(_file: &std::path::Path, _dir: &std::path::Path, _hash_ok: bool) -> Result<InstallPlan, String> {
+    Err("in-place updates are for Windows and macOS".into())
+}
+
+impl InstallPlan {
+    /// Starts the helper that finishes the update once process `pid` (GlideDeck) has exited.
+    pub fn install_after_exit(&self, pid: u32) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "macos")]
+            InstallPlan::MacSwap { staged, bundle } => mac::swap_after_exit(pid, staged, bundle, true),
+            #[cfg(windows)]
+            InstallPlan::WindowsMsi { msi, exe } => win::install_after_exit(pid, msi, exe),
+            #[allow(unreachable_patterns)]
+            _ => {
+                let _ = pid;
+                Err("this update was prepared for another system".into())
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) mod mac {
+    use super::run;
+    use std::path::{Path, PathBuf};
+
+    /// The .app this process runs from, if it can be replaced where it is.
+    pub fn running_bundle() -> Result<PathBuf, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = exe.canonicalize().unwrap_or(exe);
+        let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Path::to_owned).ok_or("GlideDeck isn't running from an app bundle")?;
+        replaceable(&bundle)?;
+        Ok(bundle)
+    }
+
+    /// An app can be replaced in place when its folder is writable and macOS isn't
+    /// running it from a quarantine copy (which happens when it is opened straight
+    /// from the disk image or the Downloads folder).
+    pub fn replaceable(bundle: &Path) -> Result<(), String> {
+        let text = bundle.to_string_lossy();
+        if text.contains("/AppTranslocation/") || text.starts_with("/Volumes/") {
+            return Err("GlideDeck is running from its disk image. Move it to Applications first".into());
+        }
+        let parent = bundle.parent().ok_or("GlideDeck's folder can't be found")?;
+        let probe = parent.join(format!(".glidedeck-write-test-{}", std::process::id()));
+        std::fs::write(&probe, b"").map_err(|_| format!("GlideDeck can't write to {}", parent.display()))?;
+        let _ = std::fs::remove_file(&probe);
+        Ok(())
+    }
+
+    /// The developer team that signed an app, if it is signed with a Developer ID.
+    pub fn team_id(app: &Path) -> Option<String> {
+        let out = run("codesign", &["-dv", "--verbose=4", &app.to_string_lossy()]).ok()?;
+        let team = out.lines().find_map(|l| l.strip_prefix("TeamIdentifier="))?.trim();
+        (!team.is_empty() && team != "not set").then(|| team.to_owned())
+    }
+
+    /// Checks that `app` is intact, signed by a developer team, and by the same team as
+    /// `current` when that one is signed (a build from source is not).
+    pub fn verify(app: &Path, current: &Path) -> Result<(), String> {
+        run("codesign", &["--verify", "--deep", "--strict", &app.to_string_lossy()]).map_err(|e| format!("the update's signature doesn't verify ({e})"))?;
+        let team = team_id(app).ok_or("the update isn't signed by its developer")?;
+        if let Some(ours) = team_id(current)
+            && ours != team
+        {
+            return Err(format!("the update is signed by a different developer ({team}, expected {ours})"));
+        }
+        Ok(())
+    }
+
+    /// Mounts the disk image, checks the app in it, and copies it next to `bundle` as a
+    /// hidden sibling, ready to be renamed into place. Returns the copy's path.
+    pub fn stage(dmg: &Path, bundle: &Path, mount: &Path) -> Result<PathBuf, String> {
+        let _ = run("hdiutil", &["detach", &mount.to_string_lossy(), "-quiet", "-force"]);
+        std::fs::create_dir_all(mount).map_err(|e| e.to_string())?;
+        run("hdiutil", &["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", &mount.to_string_lossy(), &dmg.to_string_lossy()])
+            .map_err(|e| format!("the disk image couldn't be opened ({e})"))?;
+        let result = (|| {
+            let name = bundle.file_name().ok_or("GlideDeck's app name can't be read")?;
+            let fresh = mount.join(name);
+            if !fresh.is_dir() {
+                return Err(format!("the disk image has no {}", name.to_string_lossy()));
+            }
+            verify(&fresh, bundle)?;
+            let stem = bundle.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let staged = bundle.with_file_name(format!(".{stem}-update.app"));
+            if staged.exists() {
+                std::fs::remove_dir_all(&staged).map_err(|e| e.to_string())?;
+            }
+            run("ditto", &[&fresh.to_string_lossy(), &staged.to_string_lossy()]).map_err(|e| format!("the update couldn't be copied ({e})"))?;
+            // The copy is what will run: check it as well.
+            if let Err(e) = verify(&staged, bundle) {
+                let _ = std::fs::remove_dir_all(&staged);
+                return Err(e);
+            }
+            Ok(staged)
+        })();
+        let _ = run("hdiutil", &["detach", &mount.to_string_lossy(), "-quiet"]);
+        result
+    }
+
+    /// Waits for `pid` to exit, moves `bundle` to the Trash, renames `staged` into its
+    /// place and (with `reopen`) opens it. If the rename fails the old app is put back.
+    const SWAP: &str = r#"
+pid="$1"; staged="$2"; target="$3"; old="$4"; reopen="$5"
+n=0
+while kill -0 "$pid" 2>/dev/null; do
+  n=$((n+1)); [ "$n" -gt 600 ] && exit 0
+  sleep 0.2
+done
+[ -d "$staged" ] || exit 0
+[ -n "$target" ] && [ -n "$old" ] || exit 1
+mv "$target" "$old" 2>/dev/null || { old="$target.previous"; mv "$target" "$old" || exit 1; }
+mv "$staged" "$target" || mv "$old" "$target"
+[ "$reopen" = "1" ] && open "$target"
+exit 0
+"#;
+
+    pub fn swap_after_exit(pid: u32, staged: &Path, bundle: &Path, reopen: bool) -> Result<(), String> {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let stem = bundle.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let trash = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".Trash");
+        let old = trash.join(format!("{stem} {} ({stamp}).app", super::VERSION));
+        swap_after_exit_to(pid, staged, bundle, &old, reopen)
+    }
+
+    /// As [`swap_after_exit`], with the place the old app moves to.
+    pub fn swap_after_exit_to(pid: u32, staged: &Path, bundle: &Path, old: &Path, reopen: bool) -> Result<(), String> {
+        use std::os::unix::process::CommandExt;
+        std::process::Command::new("/bin/sh")
+            .args(["-c", SWAP, "glidedeck-update"])
+            .arg(pid.to_string())
+            .arg(staged)
+            .arg(bundle)
+            .arg(old)
+            .arg(if reopen { "1" } else { "0" })
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use std::os::windows::process::CommandExt;
+    use std::path::Path;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    fn powershell(script: &str, env: &[(&str, &Path)]) -> std::process::Command {
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script]);
+        // Paths travel as environment variables, never inside the script text.
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        cmd
+    }
+
+    /// A file's Authenticode status and signer, as "Valid|CN=…".
+    fn signature(file: &Path) -> Option<(bool, String)> {
+        let out = powershell("$s = Get-AuthenticodeSignature -LiteralPath $env:GD_FILE; \"$($s.Status)|$($s.SignerCertificate.Subject)\"", &[("GD_FILE", file)])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let (status, subject) = text.split_once('|')?;
+        Some((status == "Valid", subject.to_owned()))
+    }
+
+    /// A signed GlideDeck only installs an .msi signed by the same publisher. An unsigned
+    /// one (releases before code signing, or a build from source) relies on the release's
+    /// checksum, and refuses a download that has neither.
+    pub fn verify(msi: &Path, exe: &Path, hash_ok: bool) -> Result<(), String> {
+        let new = signature(msi);
+        match signature(exe) {
+            Some((true, ours)) => match new {
+                Some((true, theirs)) if theirs == ours => Ok(()),
+                Some((true, theirs)) => Err(format!("the update is signed by a different publisher ({theirs})")),
+                _ => Err("the update isn't signed, but this GlideDeck is".into()),
+            },
+            _ if hash_ok || matches!(new, Some((true, _))) => Ok(()),
+            _ => Err("the update has no checksum and no signature to check it against".into()),
+        }
+    }
+
+    /// Waits for GlideDeck to exit, upgrades with Windows Installer (a progress bar, no
+    /// questions; Windows asks for permission because GlideDeck installs for all users),
+    /// then starts GlideDeck again.
+    const INSTALL: &str = "$p = [int]$env:GD_PID; \
+Wait-Process -Id $p -Timeout 120 -ErrorAction SilentlyContinue; \
+if (Get-Process -Id $p -ErrorAction SilentlyContinue) { exit 0 }; \
+$i = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', ('\"' + $env:GD_MSI + '\"'), '/passive', '/norestart') -Wait -PassThru; \
+if (Test-Path -LiteralPath $env:GD_EXE) { Start-Process -FilePath $env:GD_EXE }";
+
+    pub fn install_after_exit(pid: u32, msi: &Path, exe: &Path) -> Result<(), String> {
+        powershell(INSTALL, &[("GD_MSI", msi), ("GD_EXE", exe)])
+            .env("GD_PID", pid.to_string())
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Opens a URL or file with the system's default handler.
@@ -222,11 +620,13 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let p = theme::palette(ctx);
     let mut open = true;
     let state = app.updater.state();
-    if matches!(state, UpdateState::Checking | UpdateState::Downloading { .. }) {
+    if matches!(state, UpdateState::Checking | UpdateState::Downloading { .. } | UpdateState::Preparing { .. }) {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
     let mut check = false;
     let mut download = false;
+    let mut update = false;
+    let mut restart = false;
     let mut install: Option<PathBuf> = None;
     egui::Window::new("About GlideDeck")
         .open(&mut open)
@@ -277,14 +677,22 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 }
                 UpdateState::Available { version, notes_url, asset } => {
                     ui.label(RichText::new(format!("{}  GlideDeck {version} is available.", icon::GIFT)).font(theme::semibold(14.0)));
+                    let in_place = can_update_in_place();
                     ui.horizontal(|ui| {
-                        match asset {
-                            Some((name, _)) => {
+                        match (asset, &in_place) {
+                            (Some(_), Ok(())) => {
+                                update = ui
+                                    .add(egui::Button::new(RichText::new(format!("{}  Update to {version}", icon::DOWNLOAD_SIMPLE)).color(p.on_accent)).fill(p.accent))
+                                    .on_hover_text("Downloads the update, checks it, and installs it when GlideDeck restarts")
+                                    .clicked();
+                                download = ui.button("Download the installer").on_hover_text("Save the installer to Downloads and run it yourself").clicked();
+                            }
+                            (Some(Asset { name, .. }), Err(_)) => {
                                 download = ui
                                     .add(egui::Button::new(RichText::new(format!("{}  Download {name}", icon::DOWNLOAD_SIMPLE)).color(p.on_accent)).fill(p.accent))
                                     .clicked();
                             }
-                            None => {
+                            (None, _) => {
                                 ui.label(RichText::new("No installer for this system in the release.").color(p.text_muted));
                             }
                         }
@@ -292,6 +700,32 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                             open_external(notes_url);
                         }
                     });
+                    if let (Some(_), Err(why)) = (asset, &in_place) {
+                        ui.label(RichText::new(format!("{why}, so this update installs with the installer.")).size(11.5).color(p.text_muted));
+                    }
+                }
+                UpdateState::Preparing { version, step } => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(format!("GlideDeck {version}: {step}"));
+                    });
+                }
+                UpdateState::Ready { version, .. } => {
+                    ui.label(RichText::new(format!("{}  GlideDeck {version} is ready.", icon::CHECK_CIRCLE)).font(theme::semibold(14.0)).color(p.accent));
+                    ui.horizontal(|ui| {
+                        restart = ui
+                            .add(egui::Button::new(RichText::new(format!("{}  Restart GlideDeck", icon::ROCKET_LAUNCH)).color(p.on_accent)).fill(p.accent))
+                            .clicked();
+                    });
+                    ui.label(
+                        RichText::new(if cfg!(target_os = "macos") {
+                            "GlideDeck closes, the new version takes its place and opens. You'll be asked about unsaved work first. This version goes to the Trash."
+                        } else {
+                            "GlideDeck closes, Windows installs the new version and opens it. You'll be asked about unsaved work first, and Windows asks once for permission to install."
+                        })
+                        .size(11.5)
+                        .color(p.text_muted),
+                    );
                 }
                 UpdateState::Downloading { version, name } => {
                     ui.horizontal(|ui| {
@@ -321,7 +755,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     );
                 }
                 UpdateState::Failed(e) => {
-                    ui.label(RichText::new(format!("{}  Couldn't check for updates: {e}", icon::WARNING)).color(p.danger));
+                    ui.label(RichText::new(format!("{}  {e}", icon::WARNING)).color(p.danger));
                     ui.horizontal(|ui| {
                         check = ui.button("Try again").clicked();
                         if ui.button("Open the Releases page").clicked() {
@@ -338,6 +772,14 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     }
     if download {
         app.updater.download(ctx);
+    }
+    if update {
+        app.updater.update(ctx);
+    }
+    if restart {
+        // Closing asks about unsaved work; the update installs once the window really closes.
+        app.updater.restart_when_closed();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
     if let Some(path) = install {
         open_external(&path.to_string_lossy());
@@ -391,5 +833,85 @@ mod tests {
         }
         assert_eq!(evaluate(&json!({ "tag_name": "v0.1.6" }), "0.1.6"), UpdateState::UpToDate { latest: "0.1.6".into() });
         assert!(matches!(evaluate(&json!({}), "0.1.6"), UpdateState::Failed(_)));
+    }
+
+    #[test]
+    fn the_release_checksum_is_found_and_read() {
+        let file = |n: &str| json!({ "name": n, "browser_download_url": format!("https://dl/{n}") });
+        let release = json!({
+            "tag_name": "v9.0.0",
+            "assets": [file("GlideDeck-9.0.0-x64.msi"), file("GlideDeck-9.0.0-x64.msi.sha256"), file("GlideDeck-x64.msi"),
+                       file("GlideDeck-9.0.0.dmg"), file("GlideDeck-9.0.0.dmg.sha256")],
+        });
+        if cfg!(any(windows, target_os = "macos")) {
+            let UpdateState::Available { asset: Some(asset), .. } = evaluate(&release, "0.2.0") else { panic!("an update is offered") };
+            assert_eq!(asset.sha256_url, Some(format!("https://dl/{}.sha256", asset.name)));
+        }
+        // The line `shasum` and the release workflow write, and what certutil prints.
+        let hex = "b3b62922ec2ee03a45f0aa7b994c473a51084d679e1bd13e71622ab7dde20921";
+        assert_eq!(parse_sha256(&format!("{hex}  GlideDeck-0.1.6.dmg\n")).as_deref(), Some(hex));
+        assert_eq!(parse_sha256(&hex.to_uppercase()).as_deref(), Some(hex));
+        assert_eq!(parse_sha256("SHA256 hash of file:"), None);
+        assert_eq!(parse_sha256("<html>Not Found</html>"), None);
+    }
+
+    /// The whole macOS install, against real files and without touching /Applications:
+    ///
+    /// `GLIDEDECK_UPDATE_APP=<a signed GlideDeck.app> GLIDEDECK_UPDATE_DMG=<a notarized release .dmg>
+    ///  GLIDEDECK_UPDATE_BAD_DMG=<an unsigned .dmg> cargo test -p glidedeck update_installs_on_macos -- --ignored`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs a signed app and release disk images; run explicitly"]
+    fn update_installs_on_macos() {
+        use std::path::Path;
+        let var = |k: &str| std::env::var_os(k).map(PathBuf::from).unwrap_or_else(|| panic!("set {k}"));
+        let (app, dmg, bad) = (var("GLIDEDECK_UPDATE_APP"), var("GLIDEDECK_UPDATE_DMG"), var("GLIDEDECK_UPDATE_BAD_DMG"));
+        let dir = std::env::temp_dir().join(format!("glidedeck-update-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bundle = dir.join("GlideDeck.app");
+        run("ditto", &[&app.to_string_lossy(), &bundle.to_string_lossy()]).unwrap();
+        let version = |b: &Path| run("defaults", &["read", &b.join("Contents/Info.plist").to_string_lossy(), "CFBundleShortVersionString"]).unwrap().trim().to_owned();
+        let before = version(&bundle);
+        mac::replaceable(&bundle).unwrap();
+        assert!(mac::replaceable(Path::new("/Volumes/GlideDeck/GlideDeck.app")).is_err());
+
+        // The download's checksum is what `shasum` says it is.
+        let listed = std::fs::read_to_string(format!("{}.sha256", dmg.display())).ok().and_then(|t| parse_sha256(&t));
+        if let Some(listed) = listed {
+            assert_eq!(sha256_of(&dmg).unwrap(), listed);
+        }
+
+        // An unsigned build is refused, and leaves nothing behind.
+        let refused = mac::stage(&bad, &bundle, &dir.join("mount")).unwrap_err();
+        assert!(refused.contains("sign"), "{refused}");
+        assert!(!dir.join(".GlideDeck-update.app").exists());
+        assert!(!dir.join("mount/GlideDeck.app").exists(), "the disk image is unmounted again");
+
+        // A notarized release from the same team is staged next to the app.
+        let staged = mac::stage(&dmg, &bundle, &dir.join("mount")).unwrap();
+        assert_eq!(staged, dir.join(".GlideDeck-update.app"));
+        let after = version(&staged);
+        assert_ne!(before, after, "the test needs two different versions");
+        assert_eq!(version(&bundle), before, "nothing changes until GlideDeck closes");
+
+        // While "GlideDeck" (a stand-in process) runs, the helper waits; once it exits, it swaps.
+        let mut stand_in = std::process::Command::new("sleep").arg("2").spawn().unwrap();
+        let old = dir.join("old.app");
+        mac::swap_after_exit_to(stand_in.id(), &staged, &bundle, &old, false).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        assert_eq!(version(&bundle), before, "the helper waits for the app to exit");
+        stand_in.wait().unwrap();
+        for _ in 0..50 {
+            if !staged.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(version(&bundle), after, "the new version is in place");
+        assert_eq!(version(&old), before, "the old version was moved aside, not deleted");
+        mac::verify(&bundle, &old).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

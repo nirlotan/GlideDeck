@@ -84,9 +84,9 @@ impl Template {
 
     pub fn blurb(self) -> &'static str {
         match self {
-            Template::Blank => "A themed, empty canvas with a title frame.",
+            Template::Blank => "A themed, empty canvas with a title slide.",
             Template::PitchDeck => "Six slides in a grid with an overview: problem, numbers, roadmap.",
-            Template::Journey => "Rotated frames along a winding path — Prezi-style storytelling.",
+            Template::Journey => "Rotated slides along a winding path — Prezi-style storytelling.",
             Template::MindMap => "A central idea with four zoomable branches.",
             Template::Lecture => "An agenda whose topics hide deeper, nested detail.",
             Template::Orbit => "A sun and planets on orbits; each planet zooms into a topic.",

@@ -58,12 +58,12 @@ in, and everything stays crisp, because it is all drawn as vectors on your graph
 ### The whole story in one window
 
 Tools on the left, the slide you are working on in the middle, its details on the right, and
-your **path** along the bottom: every stop, with the camera move between each pair. Click a
-stop and the editor flies there. Press **Ctrl/⌘+K**, type a few letters and run any command.
+your **path** along the bottom: every slide, with the camera move between each pair. Click a
+slide and the editor flies there. Press **Ctrl+K** (**⌘K** on a Mac), type a few letters and run any command.
 Dark or light, the layout is the same.
 
 <p align="center">
-  <img src="docs/gifs/editor.gif" width="900" alt="The editor: clicking stops on the path strip flies the canvas there, then the command search switches the app between dark and light">
+  <img src="docs/gifs/editor.gif" width="900" alt="The editor: clicking slides on the path strip flies the canvas there, then the command search switches the app between dark and light">
 </p>
 
 ![GlideDeck: the welcome canvas in the editor](docs/screenshots/editor.png)
@@ -76,8 +76,9 @@ Dark or light, the layout is the same.
 | **Mac with Apple Silicon or Intel** | **[⬇ GlideDeck.dmg](https://github.com/nirlotan/GlideDeck/releases/latest/download/GlideDeck.dmg)** (always the latest version) | Open the file and drag GlideDeck into **Applications**. The app is signed and notarized by Apple. |
 | Other versions | [All releases](https://github.com/nirlotan/GlideDeck/releases) | Every version, with release notes and SHA-256 checksums. |
 
-- **Already installed?** Choose **File → Check for updates…**.
-  GlideDeck downloads the new installer for you, and installing it upgrades your copy in place.
+- **Already installed?** Choose **File → Check for updates…**, then **Update** and **Restart GlideDeck**.
+  GlideDeck downloads the new version, checks it, installs it and opens again. On Windows you
+  approve one permission prompt.
 - **Code signing policy:** Windows installers are signed with a free certificate from
   [SignPath Foundation](https://signpath.org); see the [code signing policy](CODE_SIGNING_POLICY.md).
 - **Windows says "Windows protected your PC"?** Windows warns about new downloads until they
@@ -125,31 +126,38 @@ Dark or light, the layout is the same.
 
 ## Get started in two minutes
 
-1. **Open GlideDeck** and press **F5**. The welcome canvas is itself a presentation, so you can
+1. **Open GlideDeck** and click **Present** (**F5** on Windows, **⇧⌘Return** on a Mac). The welcome canvas is itself a presentation, so you can
    see what's possible. Press → to move on and **Esc** to stop.
 2. **Start your own.** Use **File → New from template** (try **Carousel**), or
    **File → Import PowerPoint…**.
 3. **Edit.** Double-click any text to change it. Add slides with **Layouts** on the tool rail
    at the left, or press **F** and drag to draw a new slide (a *frame*) anywhere on the canvas.
-   To find any command, press **Ctrl/⌘+K** and type a few letters.
+   To find any command, press **Ctrl+K** (**⌘K** on a Mac) and type a few letters.
 4. **Write your speaker notes** in the **Slide** tab of the side panel, under **Speaker notes**.
 5. **Make it move.**
    - **Camera move** in the **Slide** tab sets how the camera flies into each slide.
    - **Auto-animate** in the **Animate** tab builds a slide's content in.
    - **Arrange** on the path strip at the bottom reshapes the whole path.
-6. **Present** with **F5**. With a second screen or projector connected, presenter view starts
-   automatically. On one screen, press **Alt+F5** to rehearse with your notes.
-7. **Share.** Use **Share → Web page (HTML)…**, **PowerPoint (Morph)…** or **PDF…**, or just send the
+6. **Present** with the **Present** button. With a second screen or projector connected, presenter
+   view starts automatically. On one screen, press **Alt+F5** (**⌥Return** on a Mac) to rehearse
+   with your notes.
+7. **Share.** Use **Export → Web page (HTML)…**, **PowerPoint (Morph)…** or **PDF…**, or just send the
    `.glide.json` file.
 
-| To… | Do this |
-|---|---|
-| Zoom / move around | Scroll or pinch · drag with Space held down (or the middle mouse button) |
-| Rotate the view | Alt + scroll, or `[` `]` |
-| Edit text | Double-click it, or select it and press Enter |
-| Resize / rotate an object | Drag a corner handle · drag the round knob (Shift snaps to 15°) |
-| Present | F5 from the start · Shift+F5 from the current slide · Alt+F5 presenter view |
-| See every shortcut | F1 |
+| To… | Windows | Mac |
+|---|---|---|
+| Zoom / move around | Scroll or pinch · drag with Space held down (or the middle mouse button) | The same |
+| Rotate the view | Alt + scroll, or `[` `]` | Option + scroll, or `[` `]` |
+| Edit text | Double-click it, or select it and press Enter | Double-click it, or select it and press Return |
+| Resize / rotate an object | Drag a corner handle · drag the round knob (Shift snaps to 15°) | The same |
+| Present from the start | F5 | ⇧⌘Return (F5 also works) |
+| Present from the current slide | Shift+F5 | ⌘Return |
+| Presenter view | Alt+F5 | ⌥Return |
+| Find a command | Ctrl+K | ⌘K |
+| Undo / redo | Ctrl+Z / Ctrl+Y | ⌘Z / ⇧⌘Z |
+| See every shortcut | F1 | ⌘/ |
+
+Every menu and tooltip in the app shows the shortcut for the system it is running on.
 
 ## Works with PowerPoint
 
@@ -168,14 +176,14 @@ Then use **Arrange** on the path strip to turn the grid of slides into a story. 
 arrive as editable text, shapes and pictures (Windows).
 
 **Send decks back out.**
-- **Share → PowerPoint (Morph)…** writes one slide per stop on your path, linked with **Morph**, so
+- **Export → PowerPoint (Morph)…** writes one PowerPoint slide per slide on your path, linked with **Morph**, so
   PowerPoint itself animates the zooms, pans and turns. Icons stay editable vectors; videos are
   embedded.
-- **Share → PDF…** writes one page per slide, exactly as presented.
+- **Export → PDF…** writes one page per slide, exactly as presented.
 
 ## Share as a web page
 
-**Share → Web page (HTML)…** (or **File → Export web page (HTML)…**) writes one `.html` file that
+**Export → Web page (HTML)…** (or **File → Export → Web page (HTML)…**) writes one `.html` file that
 anyone can open in a browser. Nothing needs to be installed.
 
 - **The show is the same show.** Camera flights and all seven transition styles, builds
@@ -195,8 +203,8 @@ anyone can open in a browser. Nothing needs to be installed.
 ### A canvas without edges
 - Put anything anywhere, and zoom **a million times** deeper. Text, shapes and icons stay
   razor sharp at every size.
-- Slides are **frames**: draw one around anything to make it a stop on your path. Frames are
-  invisible in the show unless you give them a border, and moving a frame moves what's inside.
+- A slide is a **frame** on the canvas: draw one around anything to add it to your path. A slide's
+  outline is invisible in the show unless you give it a border, and moving a slide moves what's inside.
 - The **path strip** along the bottom shows every slide as a thumbnail, with the camera move
   between them. Drag to reorder, and right-click for more.
 - **Command search:** press **Ctrl/⌘+K**, type a few letters, and pick a command or a slide.
@@ -290,6 +298,19 @@ assistant:
 
 To set it up, run this once in the folder where you keep your presentations:
 
+**macOS** (after dragging GlideDeck into Applications):
+
+```bash
+"/Applications/GlideDeck.app/Contents/MacOS/GlideDeck" agent-setup
+```
+
+The macOS installer does not add `glidedeck` to `PATH`. Run the executable
+inside the app bundle, not the `.app` folder itself; no `sudo` is needed.
+If you installed it in your user's Applications folder, use
+`"$HOME/Applications/GlideDeck.app/Contents/MacOS/GlideDeck"` instead.
+
+**Windows** (open a new terminal after installing), or a CLI already on `PATH`:
+
 ```bash
 glidedeck agent-setup
 ```
@@ -349,7 +370,7 @@ and [privacy policy](PRIVACY.md) are in the repository.
 together with its `assets/` folder.
 
 **Do my viewers need GlideDeck?** No. Present from your computer, send a web page
-(**Share → Web page (HTML)…**) that plays the full show in any browser, or export to PowerPoint or PDF.
+(**Export → Web page (HTML)…**) that plays the full show in any browser, or export to PowerPoint or PDF.
 
 **Will my fonts look right on another computer?** In a web page export, yes: text is embedded
 as outlines. To edit on another computer, add the font with **Add font file…** in the font
@@ -469,7 +490,10 @@ signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a dist\Gl
 ```
 
 The update check in the app looks for a `.msi` (Windows) or `.dmg` (macOS) asset on the latest
-GitHub release, so attach installers to each release.
+GitHub release, and for a `<name>.sha256` file beside it, so attach both to each release (the
+Release workflow does). The app installs that same file, so an in-app update counts as a
+download of the release asset. On macOS the update must be signed by the same Developer ID
+team as the running app.
 
 </details>
 

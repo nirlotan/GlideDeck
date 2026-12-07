@@ -286,19 +286,19 @@
     <label class="palette-search rise">
       <span class="sr">Find a command</span>
       <input type="search" id="command-search" placeholder="Search or run a command" autocomplete="off" spellcheck="false">
-      <span class="keys" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+      <span class="keys" aria-hidden="true" data-mac="⌘ K"><kbd>Ctrl</kbd><kbd>K</kbd></span>
     </label>
     <ul id="command-list">
       <li class="rise is-on" tabindex="0"><div><strong>Import PowerPoint…</strong><span class="keys" aria-hidden="true"></span></div><p>Open any .pptx. Slides, text, pictures and speaker notes come along.</p></li>
       <li class="rise" tabindex="0"><div><strong>Arrange slides</strong><span class="keys" aria-hidden="true"></span></div><p>One click turns the deck into a carousel, a spiral, orbits, a tree or a zoom tunnel.</p></li>
       <li class="rise" tabindex="0"><div><strong>Auto-animate</strong><span class="keys" aria-hidden="true"></span></div><p>Builds a whole slide in: headings, text and pictures arrive in order.</p></li>
-      <li class="rise" tabindex="0"><div><strong>Draw a frame</strong><span class="keys" aria-hidden="true"><kbd>F</kbd></span></div><p>Drag anywhere on the canvas, even inside another slide, to make a new stop.</p></li>
-      <li class="rise" tabindex="0"><div><strong>Present</strong><span class="keys" aria-hidden="true"><kbd>F5</kbd></span></div><p>A fullscreen show. With a projector connected, presenter view starts by itself.</p></li>
-      <li class="rise" tabindex="0"><div><strong>Rehearse with notes</strong><span class="keys" aria-hidden="true"><kbd>Alt</kbd><kbd>F5</kbd></span></div><p>Your notes, the next slide and a timer, all on one screen.</p></li>
-      <li class="rise" tabindex="0"><div><strong>Share as web page</strong><span class="keys" aria-hidden="true"></span></div><p>One .html file that plays the full show in any browser. Nothing to install.</p></li>
+      <li class="rise" tabindex="0"><div><strong>Draw a slide</strong><span class="keys" aria-hidden="true"><kbd>F</kbd></span></div><p>Drag anywhere on the canvas, even inside another slide, to make a new one.</p></li>
+      <li class="rise" tabindex="0"><div><strong>Present</strong><span class="keys" aria-hidden="true" data-mac="⇧ ⌘ Return"><kbd>F5</kbd></span></div><p>A fullscreen show. With a projector connected, presenter view starts by itself.</p></li>
+      <li class="rise" tabindex="0"><div><strong>Rehearse with notes</strong><span class="keys" aria-hidden="true" data-mac="⌥ Return"><kbd>Alt</kbd><kbd>F5</kbd></span></div><p>Your notes, the next slide and a timer, all on one screen.</p></li>
+      <li class="rise" tabindex="0"><div><strong>Export a web page</strong><span class="keys" aria-hidden="true"></span></div><p>One .html file that plays the full show in any browser. Nothing to install.</p></li>
       <li class="rise" tabindex="0"><div><strong>Export to PowerPoint</strong><span class="keys" aria-hidden="true"></span></div><p>Every camera move becomes a native Morph transition, so PowerPoint flies too.</p></li>
     </ul>
-    <p class="palette-empty" hidden>No command by that name. Try “share”, “arrange” or “present”.</p>
+    <p class="palette-empty" hidden>No command by that name. Try “export”, “arrange” or “present”.</p>
   </div>
 </section>
 
@@ -308,20 +308,20 @@
     <li class="s-bone"><div class="seg"><b>Seconds</b></div><p>First, drop in a PowerPoint file or pick one of 18 templates.</p></li>
     <li class="s-aqua"><div class="seg"><b>One click</b></div><p>Then Arrange turns the grid of slides into a spiral, orbits or a carousel.</p></li>
     <li class="s-coral"><div class="seg"><b>One click</b></div><p>Next, Auto-animate builds every slide in.</p></li>
-    <li class="s-yellow"><div class="seg"><b>As long as your talk</b></div><p>Finally, press F5 and fly. Afterwards, share the show as a web page, a PDF or a PowerPoint file.</p></li>
+    <li class="s-yellow"><div class="seg"><b>As long as your talk</b></div><p>Finally, click Present and fly. Afterwards, share the show as a web page, a PDF or a PowerPoint file.</p></li>
   </ol>
 </section>
 
 <section class="tour on-bone" id="tour" data-reveal>
   <div class="board">
     <div class="tile t-head t-yellow"><h2>Every detail, close up</h2></div>
-    <figure class="tile t-path t-graphite"><div class="shot"><img src="media/path.webp" alt="The path strip under the canvas: a thumbnail for every stop, with the camera move between each pair" loading="lazy" width="1500" height="400"></div><figcaption><b>The path</b> Every stop, and the camera move between each pair.</figcaption></figure>
+    <figure class="tile t-path t-graphite"><div class="shot"><img src="media/path.webp" alt="The path strip under the canvas: a thumbnail for every slide, with the camera move between each pair" loading="lazy" width="1500" height="400"></div><figcaption><b>The path</b> Every slide, and the camera move between each pair.</figcaption></figure>
     <figure class="tile t-arrange t-surface"><div class="shot"><video muted loop playsinline preload="none" poster="media/arrange.webp" width="1280" height="720" data-autoplay aria-label="A PowerPoint deck is imported, then arranged as a spiral, as orbits and as a carousel"><source src="media/arrange.mp4" type="video/mp4"></video></div><figcaption><b>Arrange</b> One click reshapes the whole deck, and the path keeps its order.</figcaption></figure>
     <figure class="tile t-presenter t-aqua"><div class="shot"><img src="media/presenter.webp" alt="Presenter view: the live slide, the next slide, speaker notes and a timer" loading="lazy" width="1400" height="840"></div><figcaption><b>Presenter view</b> Your notes, the next slide and a timer.</figcaption></figure>
     <figure class="tile t-templates t-graphite"><div class="shot"><img src="media/templates.webp" alt="The template picker: carousel, pitch deck, roadmap, showcase and more" loading="lazy" width="1100" height="841"></div><figcaption><b>18 templates</b> Each one a complete story.</figcaption></figure>
     <figure class="tile t-icons t-coral"><div class="shot"><img src="media/icons.webp" alt="The icon library, filtered to charts" loading="lazy" width="900" height="649"></div><figcaption><b>1,500 icons</b> Vectors, sharp at any zoom.</figcaption></figure>
     <figure class="tile t-animate t-surface"><div class="shot"><img src="media/animate.webp" alt="The Animate tab with the Auto-animate button and the list of builds on a slide" loading="lazy" width="800" height="960"></div><figcaption><b>Auto-animate</b> The click order shows on the canvas.</figcaption></figure>
-    <figure class="tile t-share t-yellow"><div class="shot"><img src="media/share.webp" alt="The Share menu: Web page (HTML), PowerPoint (Morph), PDF" loading="lazy" width="860" height="720"></div><figcaption><b>Share</b> A web page, a PowerPoint file or a PDF.</figcaption></figure>
+    <figure class="tile t-share t-yellow"><div class="shot"><img src="media/share.webp" alt="The Export menu: Web page (HTML), PowerPoint (Morph), PDF" loading="lazy" width="860" height="720"></div><figcaption><b>Export</b> A web page, a PowerPoint file or a PDF.</figcaption></figure>
     <figure class="tile t-carousel t-graphite"><div class="shot"><video muted loop playsinline preload="none" poster="media/carousel.webp" width="1280" height="720" data-autoplay aria-label="A carousel show: slides glide past over drifting parallax layers"><source src="media/carousel.mp4" type="video/mp4"></video></div><figcaption><b>Parallax</b> Far layers drift slower than the slides.</figcaption></figure>
   </div>
 </section>

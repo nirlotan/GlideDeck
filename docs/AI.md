@@ -19,11 +19,26 @@ you can open, edit and present, or export to PowerPoint.
 Install GlideDeck (see the README), open a terminal in the folder where you
 want your presentations, and run:
 
+**macOS:**
+
+```bash
+"/Applications/GlideDeck.app/Contents/MacOS/GlideDeck" agent-setup
+```
+
+The drag-to-install DMG does not add `glidedeck` to `PATH`. The `.app` is a
+folder, not a terminal executable; run the binary inside it without `sudo`.
+If you installed in your user's Applications folder, use
+`"$HOME/Applications/GlideDeck.app/Contents/MacOS/GlideDeck"` instead.
+For any `glidedeck` command below, substitute this full executable path.
+
+**Windows** (open a new terminal after installing), or a CLI already on `PATH`:
+
 ```bash
 glidedeck agent-setup
 ```
 
-That writes:
+Setup records the executable's absolute path, so the MCP client does not need
+`glidedeck` on `PATH`. That writes:
 
 | File | Used by |
 |---|---|
@@ -65,7 +80,8 @@ Then ask, for example:
    If VS Code can't find `glidedeck` (it reads PATH when it starts), use the
    full path. After an MSI install that's
    `C:\Program Files\GlideDeck\glidedeck.exe` (in JSON, write each `\` as
-   `\\`).
+   `\\`). On macOS, use
+   `/Applications/GlideDeck.app/Contents/MacOS/GlideDeck`.
 2. **Start it.** Open `.vscode/mcp.json`. VS Code shows a **Start** link above
    the server; click it, or run **MCP: List Servers** from the Command
    Palette, and trust the server when asked.
@@ -195,7 +211,7 @@ To get a quieter deck, say so in your request ("no animations", "simple transiti
 
 The project the assistant writes is a normal GlideDeck project. Double-click it,
 use **File → Open**, or ask the assistant to call `open_in_editor`. From there,
-edit anything, rearrange the path in the slide strip, and press **F5** to
+edit anything, rearrange the path in the slide strip, and click **Present** (F5 on Windows, ⇧⌘Return on a Mac) to
 present.
 
 The editor doesn't reload a file that changed on disk. If you're editing while
@@ -204,9 +220,16 @@ the assistant works, reopen the file to see its latest changes. Use `save_as` (o
 
 ## Troubleshooting
 
+- **`zsh: command not found: glidedeck` on macOS.** Use the executable inside
+  the installed app:
+  `"/Applications/GlideDeck.app/Contents/MacOS/GlideDeck" agent-setup`.
+  Run it in your project folder, or add `--user` for user-level setup.
+  Running `/Applications/GlideDeck.app` itself produces "permission denied"
+  because it is a folder; `sudo` does not fix this.
 - **The server doesn't start, or no tools appear.** Run `glidedeck mcp` in a
   terminal. It should wait silently for input (Ctrl+C to quit). If the command
-  isn't found, use the full path to `glidedeck.exe` in the config.
+  isn't found, use the full executable path from the quick setup above in
+  the terminal and config.
 - **"no GPU available for rendering".** `render_slide` needs a GPU or a
   software renderer. Every other tool still works.
 - **Relative paths land in an unexpected folder.** Pass absolute paths, or set

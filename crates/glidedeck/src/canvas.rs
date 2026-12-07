@@ -766,7 +766,7 @@ impl GlideDeckApp {
         let is_frame = kind.is_frame();
         let mut el = Element::new(kind).with_transform(transform);
         if is_frame {
-            el.name = format!("Frame {}", self.doc.elements.iter().filter(|e| e.kind.is_frame()).count() + 1);
+            el.name = format!("Slide {}", self.doc.elements.iter().filter(|e| e.kind.is_frame()).count() + 1);
         }
         let id = self.doc.add(el);
         if is_frame {
@@ -1018,7 +1018,11 @@ impl GlideDeckApp {
         let now = ui.input(|i| i.time);
         let toast = self.toast().filter(|(_, until)| now < *until).map(|(msg, _)| format!("{}  {msg}", icon::CHECK_CIRCLE));
         let hint = match self.tool {
-            Tool::Frame => Some("Drag to draw a frame (16:9 · hold Alt for free aspect) — or click for a default frame"),
+            Tool::Frame => Some(if crate::app::MAC {
+                "Drag to draw a slide (16:9 · hold Option for a free shape), or click for a standard one"
+            } else {
+                "Drag to draw a slide (16:9 · hold Alt for a free shape), or click for a standard one"
+            }),
             Tool::Rect | Tool::Ellipse => Some("Drag to draw · click for default size"),
             Tool::Text => Some("Click to add text · drag to set a wrap width"),
             Tool::Hand => Some("Drag to pan"),

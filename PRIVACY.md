@@ -11,8 +11,8 @@ specifically requested by the user or the person installing or operating it.
 Only when you ask it to:
 
 - **Check for updates** (About window, or File → Check for updates): GlideDeck asks GitHub
-  for the latest release of GlideDeck, and if you choose to download it, downloads the
-  installer from GitHub. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+  for the latest release of GlideDeck, and if you choose to update or to download it, downloads
+  the installer and its checksum from GitHub. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 - **Web videos** you add to a slide (YouTube, Vimeo, Loom, or a link to a video file):
   when you add one, GlideDeck fetches its title and poster image from that site, and when
   you play one, it streams the video from that site. If you installed yt-dlp, GlideDeck

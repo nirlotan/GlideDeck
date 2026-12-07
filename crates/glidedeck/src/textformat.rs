@@ -293,7 +293,7 @@ impl GlideDeckApp {
                             r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, tip));
                             r.on_hover_text(tip)
                         };
-                        let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+                        let cmd = if crate::app::MAC { "⌘" } else { "Ctrl+" };
                         if toggle(ui, icon::TEXT_B, state.bold, &format!("Bold ({cmd}B)")).clicked() {
                             clicked = Some(TextFormat::Bold);
                         }

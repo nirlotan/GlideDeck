@@ -103,7 +103,7 @@ pub fn arrange_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
             ui.label(
                 RichText::new(format!(
                     "Moves all {n} slides on the path into a new layout. Each slide's content moves with it, and the path keeps its order. Undo with {}.",
-                    if cfg!(target_os = "macos") { "⌘Z" } else { "Ctrl+Z" }
+                    ui.ctx().format_shortcut(&crate::app::SC_UNDO)
                 ))
                 .color(p.text_muted),
             );

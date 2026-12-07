@@ -3,3 +3,9 @@
 *.tmp
 # Media created while trying the app with the example deck.
 /examples/assets/
+# AISG Developer Tools — extension-managed files
+.tokensave/
+.mcp.json*
+.vscode/mcp.json*
+.claude/settings*.json*
+.claude/rules/tokensave.md*

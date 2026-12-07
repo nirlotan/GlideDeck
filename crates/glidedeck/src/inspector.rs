@@ -114,7 +114,7 @@ pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut 
         element_panel(app, ui, actions);
     } else {
         card(ui, "Group", |ui| {
-            if ui.button(format!("{}  Frame them", icon::FRAME_CORNERS)).on_hover_text("Wrap the selection in a new frame and add it to the path").clicked() {
+            if ui.button(format!("{}  Make a slide of them", icon::FRAME_CORNERS)).on_hover_text("Wrap the selection in a new slide and add it to the path").clicked() {
                 app.frame_around_selection();
             }
         });
@@ -514,7 +514,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
         if el.kind.is_frame() {
             if steps.is_empty() {
                 card(ui, "Slide", |ui| {
-                    ui.label(RichText::new("This frame is not on the presentation path.").color(p.text_muted));
+                    ui.label(RichText::new("This frame is not on the path, so it is not a slide yet.").color(p.text_muted));
                     if ui.button(format!("{}  Add to path", icon::PLUS)).clicked() {
                         add_to_path = true;
                     }
