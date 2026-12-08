@@ -29,6 +29,8 @@ pub struct VideoInfo {
     pub fps: f64,
     pub duration: f64,
     pub has_audio: bool,
+    /// A sound file: there is no picture, only a clock to play the sound against.
+    pub audio_only: bool,
 }
 
 fn tool(name: &str) -> Option<PathBuf> {
@@ -126,7 +128,15 @@ pub fn probe(file: &Path) -> Result<VideoInfo, String> {
         .map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
     let streams = v["streams"].as_array().ok_or("no streams")?;
-    let video = streams.iter().find(|s| s["codec_type"] == "video").ok_or("no video stream")?;
+    let duration = v["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0);
+    // A cover picture inside a sound file is not a video.
+    let is_cover = |s: &serde_json::Value| s["disposition"]["attached_pic"].as_u64() == Some(1);
+    let Some(video) = streams.iter().find(|s| s["codec_type"] == "video" && !is_cover(s)) else {
+        if streams.iter().any(|s| s["codec_type"] == "audio") {
+            return Ok(VideoInfo { width: 16, height: 16, fps: 10.0, duration, has_audio: true, audio_only: true });
+        }
+        return Err("no video stream".into());
+    };
     let ratio = |s: &str| -> Option<f64> {
         let (a, b) = s.split_once('/')?;
         let (a, b) = (a.parse::<f64>().ok()?, b.parse::<f64>().ok()?);
@@ -144,12 +154,11 @@ pub fn probe(file: &Path) -> Result<VideoInfo, String> {
     if (rotation.abs() - 90.0).abs() < 1.0 || (rotation.abs() - 270.0).abs() < 1.0 {
         std::mem::swap(&mut width, &mut height);
     }
-    let duration = v["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0);
     let has_audio = streams.iter().any(|s| s["codec_type"] == "audio");
     if width == 0 || height == 0 {
         return Err("could not read the video size".into());
     }
-    Ok(VideoInfo { width, height, fps: fps.clamp(1.0, 120.0), duration, has_audio })
+    Ok(VideoInfo { width, height, fps: fps.clamp(1.0, 120.0), duration, has_audio, audio_only: false })
 }
 
 fn decode_size(info: &VideoInfo) -> (u32, u32) {
@@ -163,6 +172,9 @@ fn decode_size(info: &VideoInfo) -> (u32, u32) {
 pub fn frame_at(file: &Path, info: &VideoInfo, seconds: f64) -> Option<(u32, u32, Vec<u8>)> {
     let ffmpeg = ffmpeg_path()?;
     let (w, h) = decode_size(info);
+    if info.audio_only {
+        return Some((w, h, vec![0; (w * h * 4) as usize]));
+    }
     let out = command(&ffmpeg)
         .args(["-v", "error", "-ss", &format!("{seconds:.3}"), "-i"])
         .arg(file)
@@ -279,7 +291,17 @@ impl Drop for Player {
     }
 }
 
-fn spawn_video(ffmpeg: &Path, file: &Path, (w, h): (u32, u32)) -> Option<Child> {
+fn spawn_video(ffmpeg: &Path, file: &Path, (w, h): (u32, u32), info: &VideoInfo) -> Option<Child> {
+    if info.audio_only {
+        // No picture to decode: blank frames for as long as the sound lasts keep the clock.
+        let source = format!("color=c=black:s={w}x{h}:r={}", info.fps);
+        return command(ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", &source, "-t", &format!("{:.3}", info.duration.max(0.1))])
+            .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .ok();
+    }
     command(ffmpeg)
         .args(["-v", "error", "-i"])
         .arg(file)
@@ -294,7 +316,7 @@ fn video_thread(ffmpeg: &Path, file: &Path, info: &VideoInfo, size: (u32, u32), 
     let mut seq = 0u64;
     'outer: loop {
         let generation = s.generation.load(Ordering::Relaxed);
-        let Some(mut child) = spawn_video(ffmpeg, file, size) else { return };
+        let Some(mut child) = spawn_video(ffmpeg, file, size, info) else { return };
         let mut out = child.stdout.take().expect("piped stdout");
         let mut buf = vec![0u8; frame_len];
         let (mut n, mut clock, mut last) = (0u64, Duration::ZERO, Instant::now());

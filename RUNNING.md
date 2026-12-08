@@ -77,7 +77,9 @@ double-clicked); CLI subcommands still print to the terminal that launched them.
   `xattr -d com.apple.quarantine ./glidedeck`.
 - **Trackpads:** pinch to zoom works out of the box. Two-finger scrolling zooms by
   default, matching a mouse wheel. To make two-finger scroll pan instead, turn on
-  **View → Trackpad mode** (⌘-scroll then zooms).
+  **Trackpad mode** in **GlideDeck → Settings…** or the View menu (⌘-scroll then zooms).
+- **The menus are in the menu bar** at the top of the screen, as in every Mac app. About,
+  Settings…, Check for Updates… and Quit are in the **GlideDeck** menu.
 - Shortcuts use **⌘** wherever this guide says Ctrl.
 
 ### Windows notes
@@ -94,14 +96,15 @@ double-clicked); CLI subcommands still print to the terminal that launched them.
 The window has a **top bar**, a **tool rail** on the left, the canvas in the middle, a
 **side panel** on the right and the **path strip** along the bottom.
 
-- **Top bar:** the menus (File · Edit · Insert · View), the deck name with the AutoSave
-  state next to it, the command search, Undo and Redo, the light/dark switch, the **Share**
-  menu and the **Present** button. The caret next to Present offers From the start, From
+- **Top bar:** the menus (File · Edit · Insert · View · Help; on a Mac they are in the system
+  menu bar instead), the deck name with the AutoSave state next to it, the command search,
+  Undo and Redo, the **Export** menu and the **Present** button. The caret next to Present offers From the start, From
   this slide and Presenter view.
 - **Command search** (Ctrl/⌘+K, or click **Search or run a command**): type a few letters,
   then pick a command or a slide.
-- **Tool rail:** Select, Hand, Frame, Layouts, Text, Rectangle, Ellipse, Picture, Icons,
-  Video and Templates.
+- **Tool rail:** labelled buttons in four groups: Select and Hand · Slide and Layouts · Text,
+  Box, Ellipse, Line, Arrow and Icons · Picture and Video. Templates are under
+  **File → New from template…**.
 - **Side panel**, with three tabs. **Slide** is the current stop on the path: its camera
   move, its animation list and its speaker notes. **Design** shows the properties of the
   selection, or the deck's title, theme, fonts and canvas background when nothing is
@@ -110,9 +113,13 @@ The window has a **top bar**, a **tool rail** on the left, the canvas in the mid
   stops, and `+` and **Arrange** at its left end.
 
 The zoom control floats at the bottom right of the canvas, and short messages appear at the
-bottom centre. The app follows your system's light/dark setting; the half-circle button in
-the top bar switches it, as does **View → Light theme / Dark theme / Match the system**.
-**File → About GlideDeck** shows the version, a link to GitHub and **Check for updates**.
+bottom centre. The app follows your system's light/dark setting; **View → Appearance** and
+Preferences switch it. **Help → About GlideDeck** (on a Mac, **GlideDeck → About GlideDeck**)
+shows the version, a link to GitHub and **Check for updates**.
+
+**Preferences** (Edit → Preferences… or Ctrl+`,`; on a Mac, GlideDeck → Settings… or ⌘+`,`) holds
+AutoSave, Trackpad mode and the light/dark setting. They are remembered between runs.
+**Help → Take the tour** replays the six-step tour shown on first run.
 
 ### Speaker notes
 
@@ -123,7 +130,7 @@ from PowerPoint appear here too.
 
 ### Updates
 
-**File → Check for updates** asks GitHub for the latest release. If there is a newer version,
+**Help → Check for updates** (on a Mac, **GlideDeck → Check for Updates…**) asks GitHub for the latest release. If there is a newer version,
 **Update to …** downloads it, checks it, and gets it ready; **Restart GlideDeck** then closes
 the app (asking about unsaved work first), installs the new version and opens it again.
 
@@ -194,7 +201,7 @@ as the editor does.
 
 ### Design tools
 
-- **Templates** (Templates on the tool rail, or File → New from template…): 18 complete zooming
+- **Templates** (File → New from template…): 18 complete zooming
   stories, each with a theme, frames and a path. The previews are live renders.
   - **Business**:
     - *Pitch deck*: a grid of slides with an overview.
@@ -380,7 +387,14 @@ editable in Design tab → Layout.
 | Pan | Space + drag · middle-mouse drag · Hand tool (`H`) · Shift + wheel |
 | Rotate view | Alt/⌥ + wheel · `[` and `]` (±15°) |
 | Fit everything / zoom to selection / reset | `Home` or Ctrl/⌘+`1` · Ctrl/⌘+`2` · Ctrl/⌘+`0` |
-| Tools | `V` select · `H` hand · `F` frame · `R` rectangle · `O` ellipse · `T` text |
+| Tools | `V` select · `H` hand · `F` slide · `R` rectangle · `O` ellipse · `L` line · `A` arrow · `T` text |
+| Lines and arrows | Drag with the tool; an end dropped on an object stays attached. Shift = 15° steps. Drag an end handle to re-attach |
+| Group / ungroup | Ctrl/⌘ + `G` · Ctrl/⌘ + Shift + `G` (double-click reaches one member) |
+| Copy style / paste style | Ctrl/⌘ + Alt/⌥ + `C` / `V` |
+| Find and replace · check spelling | Ctrl/⌘ + `F` · `F7` |
+| Add or edit a link | Ctrl/⌘ + Shift + `U` |
+| Right-click | A menu for the object under the pointer, or for the canvas |
+| Preferences | Ctrl + `,` (⌘ + `,` on a Mac) |
 | Draw | Drag with a tool (click for a default size); text: drag to set a wrap width |
 | Multi-select | Shift- or Ctrl/⌘-click · drag a marquee on empty canvas |
 | Move / nudge | Drag a selection · arrow keys (Shift = 10×) |
@@ -391,7 +405,7 @@ editable in Design tab → Layout.
 | Undo / redo | Ctrl/⌘ + `Z` · Ctrl/⌘ + Shift + `Z` (or Ctrl + `Y`) |
 | Save / open / new | Ctrl/⌘ + `S` (Shift for Save As) · `O` · `N` |
 | Search or run a command | Ctrl/⌘ + `K` |
-| All shortcuts | `F1` or File → Keyboard shortcuts |
+| All shortcuts | `F1` (⌘ + `/` on a Mac) or Help → Keyboard shortcuts |
 
 New objects are sized for the current zoom level and aligned with the current view
 rotation, so you can zoom in and build nested "worlds".

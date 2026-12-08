@@ -127,6 +127,9 @@ fn rel(rels: &mut Vec<(String, &'static str, String)>, typ: &'static str, name: 
 /// `base_dir` is the document's folder (for resolving media); `text` provides
 /// the same text layout the canvas uses, so text boxes are sized identically.
 pub fn export(doc: &Document, base_dir: Option<&Path>, text: &mut TextEngine, out: &Path) -> Result<ExportReport, PptxError> {
+    // Slide numbers and the footer are drawn like any other text.
+    let decorated = glide_core::footer::decorate(doc);
+    let doc = decorated.as_ref().unwrap_or(doc);
     let mut report = ExportReport::default();
     let mut views: Vec<(SlideView, Option<&glide_core::Step>)> = (0..doc.path.len())
         .filter_map(|i| doc.step_frame(i).and_then(SlideView::for_frame).map(|v| (v, Some(&doc.path[i]))))
@@ -275,6 +278,15 @@ fn build_slide(
                 let geom = icon_geom(&cmds, icon.size);
                 shape(id, &name, &descr, &xfrm, &geom, solid(icon.color, opacity), "<a:ln><a:noFill/></a:ln>".into(), None)
             }),
+            ElementKind::Line(l) => {
+                let geom = path_geom(&glide_render::line_outline(l), l.length, l.box_height());
+                Some(shape(id, &name, &descr, &xfrm, &geom, solid(l.color, opacity), "<a:ln><a:noFill/></a:ln>".into(), None))
+            }
+            // PowerPoint gets the sound clip's tile; the sound itself stays in GlideDeck and the web page.
+            ElementKind::Audio(m) => {
+                let geom = rect_geom(m.width, m.height, m.width.min(m.height) * 0.22);
+                Some(shape(id, &name, &descr, &xfrm, &geom, solid(glide_render::AUDIO_TILE, opacity), "<a:ln><a:noFill/></a:ln>".into(), None))
+            }
             ElementKind::Text(t) => {
                 let family = text.resolve_family(&t.font_family);
                 let body = text_body(t, k, opacity, &family);
@@ -318,6 +330,19 @@ fn build_slide(
                     }
                 }
             }
+        };
+        // A web link on the object becomes a PowerPoint hyperlink.
+        let xml = match (xml, el.link.as_deref().map(str::trim).filter(|u| glide_core::weblink::is_web_url(u))) {
+            (Some(xml), Some(url)) if !xml.contains("<a:hlinkClick") => {
+                let rid = link_rel(&mut media_rels, url);
+                let open = format!(r#""><a:hlinkClick r:id="{rid}"/></p:cNvPr>"#);
+                Some(if xml.contains(r#""/><p:cNvSpPr"#) {
+                    xml.replacen(r#""/><p:cNvSpPr"#, &format!("{open}<p:cNvSpPr"), 1)
+                } else {
+                    xml.replacen(r#""/><p:cNvPicPr>"#, &format!("{open}<p:cNvPicPr>"), 1)
+                })
+            }
+            (xml, _) => xml,
         };
         if let Some(xml) = xml {
             shapes.push_str(&xml);
@@ -390,11 +415,16 @@ fn image_geom(w: f64, h: f64, radius: f64) -> String {
 
 /// An icon as an editable DrawingML custom geometry.
 fn icon_geom(cmds: &[PathCmd], size: f64) -> String {
+    path_geom(cmds, size, size)
+}
+
+/// A custom shape from an outline in a `w` × `h` box centred on the origin.
+fn path_geom(cmds: &[PathCmd], w: f64, h: f64) -> String {
     const N: f64 = 100_000.0;
-    let s = size.max(1e-12);
+    let (w, h) = (w.max(1e-12), h.max(1e-12));
     let pt = |p: [f32; 2]| {
-        let x = ((p[0] as f64 / s + 0.5) * N).round() as i64;
-        let y = ((p[1] as f64 / s + 0.5) * N).round() as i64;
+        let x = ((p[0] as f64 / w + 0.5) * N).round() as i64;
+        let y = ((p[1] as f64 / h + 0.5) * N).round() as i64;
         format!(r#"<a:pt x="{x}" y="{y}"/>"#)
     };
     let mut path = String::new();

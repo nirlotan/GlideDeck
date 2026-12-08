@@ -11,6 +11,8 @@ pub mod color;
 pub mod document;
 pub mod easing;
 pub mod element;
+pub mod footer;
+pub mod smart;
 pub mod geom;
 pub mod ops;
 pub mod theme;
@@ -23,7 +25,7 @@ pub use document::{Document, DocumentError, Step, Transition, TransitionStyle, F
 pub use easing::Easing;
 pub use element::{
     SpanStyle, TextSpan,
-    Element, ElementKind, EllipseShape, Frame, Gradient, Icon, IconStyle, ListStyle, Media, RectShape, Shadow, Stroke, TextAlign,
+    Element, ElementKind, EllipseShape, Frame, Gradient, Icon, IconStyle, LineEnd, LineShape, ListStyle, Media, RectShape, Shadow, Stroke, TextAlign,
     TextBlock, TextRole, Transform,
 };
 pub use theme::Theme;

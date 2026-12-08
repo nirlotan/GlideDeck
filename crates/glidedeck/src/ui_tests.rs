@@ -254,7 +254,9 @@ fn layouts_themes_and_templates() {
     snapshot(&mut h, "theme-midnight");
 
     // Start from a template.
-    h.get_by_label("Templates").click();
+    h.get_by_label("File").click();
+    h.run_steps(2);
+    h.get_by_label_contains("New from template").click();
     h.run_steps(6);
     snapshot(&mut h, "template-gallery");
     h.get_by_label("Use template Pitch deck").click();
@@ -265,7 +267,9 @@ fn layouts_themes_and_templates() {
     snapshot(&mut h, "template-pitch");
 
     // One of the structural templates.
-    h.get_by_label("Templates").click();
+    h.get_by_label("File").click();
+    h.run_steps(2);
+    h.get_by_label_contains("New from template").click();
     h.run_steps(6);
     h.get_by_label("Use template Carousel").click();
     h.run_steps(6);
@@ -1038,8 +1042,8 @@ fn speaker_notes_panel_about_window_and_single_screen_presenter_view() {
     h.run_steps(2);
     snapshot(&mut h, "notes-panel");
 
-    // File → About GlideDeck.
-    h.get_by_label("File").click();
+    // Help → About GlideDeck.
+    h.get_by_label("Help").click();
     h.run_steps(2);
     h.get_by_label_contains("About GlideDeck").click();
     h.run_steps(3);
@@ -1367,4 +1371,243 @@ fn readme_gif_frames() {
         h.key_press(Key::Enter);
         rec.roll(&mut h, 1.8);
     }
+}
+
+// --- 0.3.0: lines, groups, tables and charts, find, preferences, tour -------------------
+
+fn boxed(id: &str, x: f64, y: f64) -> glide_core::Element {
+    let mut el = zui_el(ElementKind::Rect(glide_core::RectShape { width: 120.0, height: 80.0, corner_radius: 0.0, fill: Some(glide_core::Color::rgb(60, 90, 200)), gradient: None, stroke: None }));
+    el.id = id.into();
+    el.transform.x = x;
+    el.transform.y = y;
+    el
+}
+
+fn right_click(h: &mut Harness<'_, GlideDeckApp>, at: Pos2) {
+    h.event(Event::PointerMoved(at));
+    h.step();
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(3);
+}
+
+#[test]
+fn arrows_connect_objects_and_follow_them() {
+    let mut doc = Document::new("Lines");
+    doc.add(boxed("a", -250.0, 0.0));
+    doc.add(boxed("b", 250.0, 0.0));
+    let mut h = harness(Some(doc));
+    h.get_by_label("Arrow").click();
+    h.run_steps(2);
+    assert_eq!(h.state().tool, Tool::Arrow);
+    let (a, b) = (screen_of(&h, glam::DVec2::new(-250.0, 0.0)), screen_of(&h, glam::DVec2::new(250.0, 0.0)));
+    drag(&mut h, a, b);
+    h.run_steps(3);
+    let line_of = |h: &Harness<'_, GlideDeckApp>| h.state().doc.elements.iter().find(|e| matches!(e.kind, ElementKind::Line(_))).cloned().expect("an arrow was drawn");
+    let before = line_of(&h);
+    let ElementKind::Line(l) = &before.kind else { unreachable!() };
+    assert_eq!((l.from.as_deref(), l.to.as_deref()), (Some("a"), Some("b")), "both ends attach to the boxes they were dropped on");
+    assert_eq!(l.end, glide_core::LineEnd::Arrow);
+    let world = l.length * before.transform.scale;
+    assert!((world - 380.0).abs() < 2.0, "the arrow runs between the boxes' facing edges, got {world}");
+    assert_eq!(h.state().tool, Tool::Select);
+
+    // Moving a box takes the arrow's end with it.
+    h.state_mut().doc.get_mut("b").unwrap().transform.y = 300.0;
+    h.run_steps(3);
+    let after = line_of(&h);
+    assert!(after.transform.rotation.abs() > 5.0, "the arrow turns towards the moved box");
+    assert!(after.transform.y > before.transform.y + 50.0);
+    snapshot(&mut h, "connector");
+
+    // A plain line in empty space attaches to nothing.
+    h.key_press(Key::L);
+    h.run_steps(2);
+    assert_eq!(h.state().tool, Tool::Line);
+    let c = canvas_center(&h);
+    drag(&mut h, c + egui::vec2(-80.0, -260.0), c + egui::vec2(120.0, -220.0));
+    let free = h.state().doc.elements.iter().filter_map(|e| if let ElementKind::Line(l) = &e.kind { Some(l.clone()) } else { None }).find(|l| l.from.is_none()).expect("a free line");
+    assert_eq!((free.start, free.end, free.to), (glide_core::LineEnd::None, glide_core::LineEnd::None, None));
+}
+
+#[test]
+fn group_and_ungroup_from_the_edit_menu() {
+    use crate::theme::icon;
+    let mut doc = Document::new("Groups");
+    doc.add(boxed("a", -250.0, 0.0));
+    doc.add(boxed("b", 0.0, 0.0));
+    doc.add(boxed("c", 250.0, 0.0));
+    let mut h = harness(Some(doc));
+    h.state_mut().selection = vec!["a".into(), "b".into()];
+    h.run_steps(2);
+    h.get_by_label("Edit").click();
+    h.run_steps(2);
+    h.get_by_label_contains(&format!("{}   Group", icon::SELECTION_PLUS)).click();
+    h.run_steps(3);
+    let group = h.state().doc.get("a").unwrap().group.clone();
+    assert!(group.is_some(), "the two boxes are grouped");
+    assert_eq!(h.state().doc.get("b").unwrap().group, group);
+    assert_eq!(h.state().doc.get("c").unwrap().group, None);
+
+    // Clicking one member selects the whole group.
+    h.state_mut().selection.clear();
+    h.run_steps(2);
+    let at = screen_of(&h, glam::DVec2::new(-250.0, 0.0));
+    click(&mut h, at);
+    let mut sel = h.state().selection.clone();
+    sel.sort();
+    assert_eq!(sel, ["a", "b"]);
+
+    // A copy is a group of its own.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::D);
+    h.run_steps(3);
+    assert_eq!(h.state().doc.elements.len(), 5);
+    let copies: Vec<_> = h.state().selection.iter().map(|id| h.state().doc.get(id).unwrap().group.clone()).collect();
+    assert_eq!(copies.len(), 2);
+    assert!(copies[0].is_some() && copies[0] == copies[1] && copies[0] != group);
+
+    // Ungroup frees the copies and leaves the originals together.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::G);
+    h.run_steps(3);
+    assert!(h.state().selection.iter().all(|id| h.state().doc.get(id).unwrap().group.is_none()));
+    assert_eq!(h.state().doc.get("a").unwrap().group, group);
+
+    // Right-click selects what is under the pointer and offers what can be done with it.
+    h.state_mut().selection.clear();
+    h.run_steps(2);
+    let at = screen_of(&h, glam::DVec2::new(250.0, 0.0));
+    right_click(&mut h, at);
+    assert_eq!(h.state().selection, ["c"]);
+    snapshot(&mut h, "context-menu");
+    h.get_by_label_contains("Copy style").click();
+    h.run_steps(3);
+    assert!(h.state().style_clip.is_some(), "the menu's command ran");
+}
+
+#[test]
+fn tables_and_charts_are_built_and_redrawn() {
+    let mut h = harness(Some(Document::new("Smart")));
+    h.get_by_label("Insert").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Table…").click();
+    h.run_steps(3);
+    snapshot(&mut h, "table-dialog");
+    h.get_by_label("Insert table").click();
+    h.run_steps(4);
+    let texts = |h: &Harness<'_, GlideDeckApp>| h.state().doc.elements.iter().filter_map(|e| if let ElementKind::Text(t) = &e.kind { Some(t.content.clone()) } else { None }).collect::<Vec<_>>();
+    assert_eq!(h.state().doc.smart.len(), 1);
+    assert_eq!(texts(&h).len(), 9, "three rows of three cells");
+    assert_eq!(texts(&h)[0], "Column 1");
+    let group = h.state().doc.smart[0].group.clone();
+    assert!(h.state().doc.elements.iter().all(|e| e.group.as_deref() == Some(group.as_str())));
+    assert_eq!(h.state().selection.len(), h.state().doc.elements.len(), "the new table is selected as a whole");
+
+    // A cell typed on the canvas survives a redraw from the dialog.
+    let cell = h.state().doc.elements.iter().find(|e| matches!(&e.kind, ElementKind::Text(t) if t.content.is_empty())).unwrap().id.clone();
+    if let Some(ElementKind::Text(t)) = h.state_mut().doc.get_mut(&cell).map(|e| &mut e.kind) {
+        t.set_content("42".to_owned());
+    }
+    h.run_steps(2);
+    h.get_by_label("Design").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Edit table").click();
+    h.run_steps(3);
+    h.get_by_label("Update table").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.smart.len(), 1);
+    assert_eq!(texts(&h).len(), 9);
+    assert!(texts(&h).contains(&"42".to_owned()));
+
+    // A chart next to it.
+    h.get_by_label("Insert").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Chart…").click();
+    h.run_steps(3);
+    snapshot(&mut h, "chart-dialog");
+    h.get_by_label("Insert chart").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.smart.len(), 2);
+    assert!(h.state().doc.elements.iter().any(|e| e.name.starts_with("Bar ")));
+    snapshot(&mut h, "table-and-chart");
+
+    // Deleting the chart forgets its data.
+    h.key_press(Key::Delete);
+    h.run_steps(3);
+    assert_eq!(h.state().doc.smart.len(), 1);
+}
+
+#[test]
+fn find_and_replace_footer_preferences_and_tour() {
+    let mut text = glide_core::theme::default_theme().text_style(glide_core::TextRole::Body);
+    text.set_content("Hello world, wide world".to_owned());
+    let mut h = harness(Some(one_element(ElementKind::Text(text), "t")));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run_steps(3);
+    assert!(h.state().find.open);
+    h.state_mut().find.query = "WORLD".into();
+    h.state_mut().find.replace = "deck".into();
+    h.run_steps(2);
+    h.get_by_label_contains("1 of 2");
+    snapshot(&mut h, "find-and-replace");
+    h.get_by_label("Replace all").click();
+    h.run_steps(3);
+    let ElementKind::Text(t) = &h.state().doc.get("t").unwrap().kind else { unreachable!() };
+    assert_eq!(t.content, "Hello deck, wide deck");
+    h.state_mut().find.open = false;
+    h.run_steps(2);
+
+    // Slide numbers are switched on from the deck's design.
+    h.state_mut().selection.clear();
+    h.get_by_label("Design").click();
+    h.run_steps(2);
+    h.get_by_label("Number the slides").click();
+    h.run_steps(2);
+    assert!(h.state().doc.footer.numbers);
+
+    // Preferences: on Windows and Linux under Edit (a Mac has Settings in the application menu).
+    h.get_by_label("Edit").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Preferences…").click();
+    h.run_steps(3);
+    assert!(h.state().show_prefs);
+    let was = h.state().scroll_pans;
+    h.get_by_label("Trackpad mode").click();
+    h.run_steps(2);
+    assert_eq!(h.state().scroll_pans, !was);
+    snapshot(&mut h, "preferences");
+    h.state_mut().show_prefs = false;
+    h.run_steps(2);
+
+    // The tour, from Help.
+    h.get_by_label("Help").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Take the tour").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tour, Some(0));
+    h.get_by_label("Next").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tour, Some(1));
+    snapshot(&mut h, "tour");
+    h.get_by_label("Skip the tour").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tour, None);
+}
+
+#[test]
+fn design_tab_names_things_plainly() {
+    let mut h = harness(Some(one_element(boxed("a", 0.0, 0.0).kind, "a")));
+    h.state_mut().selection = vec!["a".into()];
+    h.run_steps(2);
+    h.get_by_label("Design").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Parallax depth");
+    h.get_by_label_contains("Advanced");
+    assert_eq!(h.query_all(egui_kittest::kittest::By::new().label("Id")).count(), 0, "the id is tucked away under Advanced");
+    // The rail says what each tool is.
+    for tool in ["Select", "Hand", "Text", "Rectangle", "Ellipse", "Line", "Arrow"] {
+        h.get_by_label(tool);
+    }
+    assert_eq!(h.query_all(egui_kittest::kittest::By::new().label("Templates")).count(), 0);
+    snapshot(&mut h, "design-tab");
 }

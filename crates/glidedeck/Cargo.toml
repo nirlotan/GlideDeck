@@ -33,6 +33,15 @@ zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4"
+# The system spell checker.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The menu bar at the top of the screen, and the system spell checker.
+muda = { version = "0.20", default-features = false }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+winit = { version = "0.30", default-features = false }
 
 [dev-dependencies]
 egui_kittest.workspace = true

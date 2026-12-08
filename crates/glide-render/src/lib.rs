@@ -24,7 +24,7 @@ mod text;
 
 pub use headless::{read_back, HeadlessError, HeadlessRenderer};
 pub use images::image_dimensions;
-pub use tessellate::{commands_to_path, geometry_hash, local_size, path_to_svg, tessellate, Mesh, Vertex};
+pub use tessellate::{audio_tile, commands_to_path, geometry_hash, line_outline, local_size, path_to_svg, tessellate, Mesh, Vertex, AUDIO_GLYPH, AUDIO_TILE};
 pub use icon_table::ICONS;
 pub use cosmic_text::{Cursor as TextCursor, Motion as TextMotion};
 pub use text::{icon_codepoint, EditAction, EditResult, EditState, GlyphOutline, PathCmd, TextEngine, TextLayout};

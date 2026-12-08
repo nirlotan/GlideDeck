@@ -211,7 +211,8 @@ pub fn apply_theme(doc: &mut Document, theme: &Theme) {
                     }
                 }
             },
-            ElementKind::Image(_) | ElementKind::Svg(_) | ElementKind::Video(_) => {}
+            ElementKind::Line(l) => fix(&mut l.color),
+            ElementKind::Image(_) | ElementKind::Svg(_) | ElementKind::Video(_) | ElementKind::Audio(_) => {}
         }
     }
     doc.background = theme.background;

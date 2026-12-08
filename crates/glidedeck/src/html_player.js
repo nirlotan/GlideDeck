@@ -422,7 +422,7 @@
     const f = els[path[step].frame];
     const fa = (-f.r * PI) / 180, s = abs(f.s) || 1;
     els.forEach((el) => {
-      if ((el.k !== 'video' && el.k !== 'embed') || el.hidden) return;
+      if ((el.k !== 'video' && el.k !== 'embed' && el.k !== 'audio') || el.hidden) return;
       const dx = el.x - f.x, dy = el.y - f.y;
       const lx = (cos(fa) * dx - sin(fa) * dy) / s, ly = (sin(fa) * dx + cos(fa) * dy) / s;
       const inside = abs(lx) <= f.w / 2 && abs(ly) <= f.h / 2;
@@ -934,6 +934,12 @@ float rbox(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + vec2(r); return leng
             if (el.d) pathFill(el.d, col);
             break;
           }
+          case 'audio': {
+            videoFor(el);
+            fill(upload(`r:${w}:${h}:${el.rad}:${lod}`, () => [roundRectContour(w, h, el.rad, tol)]), M, rgba(el.fill), null, null, opacity);
+            if (el.d) pathFill(el.d, rgba(el.color));
+            break;
+          }
           case 'text': {
             const base = rgba(el.color);
             if (it.glyphAlpha && el.glyphs) {
@@ -1079,6 +1085,14 @@ float rbox(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + vec2(r); return leng
             let col = rgba(el.color);
             if (it.baseMix) col = mixColor(col, accent, it.baseMix);
             ctx.fillStyle = css(col);
+            if (el.d) ctx.fill(path2d(el.d));
+            break;
+          }
+          case 'audio': {
+            videoFor(el);
+            ctx.fillStyle = css(rgba(el.fill));
+            ctx.fill(roundRect(w, h, el.rad));
+            ctx.fillStyle = css(rgba(el.color));
             if (el.d) ctx.fill(path2d(el.d));
             break;
           }
@@ -1266,15 +1280,26 @@ float rbox(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + vec2(r); return leng
     const [wx, wy] = screenToWorld(show.cam, px, py, vp);
     for (let i = els.length - 1; i >= 0; i--) {
       const el = els[i];
-      if ((el.k !== 'video' && el.k !== 'embed') || el.hidden) continue;
+      if ((el.k !== 'video' && el.k !== 'embed' && el.k !== 'audio' && !el.link) || el.hidden || el.k === 'frame') continue;
       const th = (-el.r * PI) / 180, s = abs(el.s) || 1, dx = wx - el.x, dy = wy - el.y;
       const lx = (cos(th) * dx - sin(th) * dy) / s, ly = (sin(th) * dx + cos(th) * dy) / s;
       if (abs(lx) <= el.w / 2 && abs(ly) <= el.h / 2) return el;
     }
     return null;
   }
+  // A link on an object: `#3` goes to slide 3, anything else opens in a new tab.
+  function followLink(link) {
+    const m = /^#(\d+)$/.exec(link);
+    if (m) { go(+m[1] - 1); needsFrame = true; return; }
+    if (/^(https?:|mailto:)/i.test(link)) window.open(link, '_blank', 'noopener');
+  }
+  canvas.addEventListener('mousemove', (e) => {
+    const el = videoAt(e.clientX, e.clientY);
+    canvas.style.cursor = el && el.link ? 'pointer' : '';
+  });
   canvas.addEventListener('click', (e) => {
     const el = videoAt(e.clientX, e.clientY);
+    if (el && el.link && el.k !== 'video' && el.k !== 'embed' && el.k !== 'audio') { followLink(el.link); return; }
     if (el && el.k === 'embed') { playEmbed(el); needsFrame = true; return; }
     const v = el && videoFor(el);
     if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); needsFrame = true; return; }

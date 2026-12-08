@@ -10,6 +10,12 @@ mod canvas;
 mod cli;
 mod demo;
 mod displays;
+mod edit_tools;
+mod native_menu;
+mod prefs;
+mod smart_ui;
+mod spell;
+mod menus;
 mod bidi;
 mod autosave;
 mod fontpick;
@@ -74,6 +80,7 @@ fn run_gui(file: Option<std::path::PathBuf>, present: Option<app::StartShow>) ->
             .with_min_inner_size([960.0, 600.0])
             .with_drag_and_drop(true)
             .with_icon(app_icon()),
+        event_loop_builder: crate::native_menu::event_loop_hook(),
         ..Default::default()
     };
     eframe::run_native(

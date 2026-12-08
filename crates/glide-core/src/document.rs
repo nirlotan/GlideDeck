@@ -2,6 +2,7 @@ use crate::color::Color;
 use crate::easing::Easing;
 use crate::element::Element;
 use serde::{Deserialize, Serialize};
+use glam::DVec2;
 use std::path::Path;
 
 /// Identifier written into every document; bumped on breaking schema changes.
@@ -149,6 +150,12 @@ pub struct Document {
     /// assets folder), for typefaces that may not be installed elsewhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fonts: Vec<String>,
+    /// Slide numbers and a footer line, drawn on every slide in the show and exports.
+    #[serde(default, skip_serializing_if = "crate::footer::Footer::is_off")]
+    pub footer: crate::footer::Footer,
+    /// Tables and charts: groups of objects that are rebuilt from their data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smart: Vec<crate::smart::Smart>,
 }
 
 impl Default for Document {
@@ -162,6 +169,8 @@ impl Default for Document {
             elements: Vec::new(),
             path: Vec::new(),
             fonts: Vec::new(),
+            footer: Default::default(),
+            smart: Vec::new(),
         }
     }
 }
@@ -248,6 +257,83 @@ impl Document {
         Some(el)
     }
 
+    /// Ids of every object in a group.
+    pub fn group_members(&self, group: &str) -> Vec<String> {
+        self.elements.iter().filter(|e| e.group.as_deref() == Some(group)).map(|e| e.id.clone()).collect()
+    }
+
+    /// `ids` plus the other members of any group one of them belongs to.
+    pub fn with_groups(&self, ids: &[String]) -> Vec<String> {
+        let mut out = ids.to_vec();
+        let groups: Vec<&str> = ids.iter().filter_map(|id| self.get(id)).filter_map(|e| e.group.as_deref()).collect();
+        for el in &self.elements {
+            if el.group.as_deref().is_some_and(|g| groups.contains(&g)) && !out.contains(&el.id) {
+                out.push(el.id.clone());
+            }
+        }
+        out
+    }
+
+    /// Moves connector lines so each attached end touches its object. `size`
+    /// gives an element's local size. Ends whose object is gone come loose.
+    pub fn relayout_connectors(&mut self, mut size: impl FnMut(&Element) -> DVec2) {
+        use crate::element::ElementKind;
+        let lines: Vec<usize> = self
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(&e.kind, ElementKind::Line(l) if l.from.is_some() || l.to.is_some()))
+            .map(|(i, _)| i)
+            .collect();
+        for i in lines {
+            let ElementKind::Line(line) = &self.elements[i].kind else { continue };
+            let t = self.elements[i].transform;
+            let dir = DVec2::from_angle(t.rotation.to_radians());
+            let half = dir * line.length * t.scale.abs() * 0.5;
+            let (mut a, mut b) = (t.position() - half, t.position() + half);
+            let target = |id: &Option<String>, doc: &Document, size: &mut dyn FnMut(&Element) -> DVec2| {
+                id.as_deref().and_then(|id| doc.get(id)).filter(|e| !matches!(e.kind, ElementKind::Line(_))).map(|e| (e.clone(), size(e)))
+            };
+            let from = target(&line.from, self, &mut size);
+            let to = target(&line.to, self, &mut size);
+            let (lost_from, lost_to) = (line.from.is_some() && from.is_none(), line.to.is_some() && to.is_none());
+            // Aim at the other end's object centre (or the loose end), then stop at the edge.
+            let aim_a = to.as_ref().map(|(e, _)| e.transform.position()).unwrap_or(b);
+            let aim_b = from.as_ref().map(|(e, _)| e.transform.position()).unwrap_or(a);
+            if let Some((e, s)) = &from {
+                a = edge_point(e, *s, aim_a);
+            }
+            if let Some((e, s)) = &to {
+                b = edge_point(e, *s, aim_b);
+            }
+            let el = &mut self.elements[i];
+            if let ElementKind::Line(line) = &mut el.kind {
+                if lost_from {
+                    line.from = None;
+                }
+                if lost_to {
+                    line.to = None;
+                }
+                let d = b - a;
+                let len = d.length();
+                if len > 1e-12 && (from.is_some() || to.is_some()) {
+                    let scale = el.transform.scale.abs().max(1e-300);
+                    let (length, rotation, center) = (len / scale, d.y.atan2(d.x).to_degrees(), (a + b) * 0.5);
+                    // Only write real changes, so an idle document stays equal to itself.
+                    if (line.length - length).abs() > 1e-9 * length.max(1.0) {
+                        line.length = length;
+                    }
+                    if (el.transform.rotation - rotation).abs() > 1e-9 {
+                        el.transform.rotation = rotation;
+                    }
+                    if (el.transform.position() - center).length() > 1e-9 * len {
+                        el.transform.set_position(center);
+                    }
+                }
+            }
+        }
+    }
+
     /// The frame element a step points at.
     pub fn step_frame(&self, index: usize) -> Option<&Element> {
         self.path.get(index).and_then(|s| self.get(&s.frame)).filter(|e| e.kind.is_frame())
@@ -260,6 +346,23 @@ impl Document {
         v.dedup();
         v
     }
+}
+
+/// Where the segment from an object's centre toward `aim` leaves the object.
+fn edge_point(el: &Element, size: DVec2, aim: DVec2) -> DVec2 {
+    let a = el.transform.affine();
+    if a.matrix2.determinant().abs() < 1e-300 {
+        return el.transform.position();
+    }
+    let local = a.inverse().transform_point2(aim);
+    let h = (size * 0.5).max(DVec2::splat(1e-12));
+    let k = if matches!(el.kind, crate::element::ElementKind::Ellipse(_)) {
+        1.0 / ((local.x / h.x).powi(2) + (local.y / h.y).powi(2)).sqrt().max(1e-12)
+    } else {
+        (h.x / local.x.abs().max(1e-12)).min(h.y / local.y.abs().max(1e-12))
+    };
+    // Inside the object: stay at the centre.
+    a.transform_point2(local * k.min(1.0))
 }
 
 fn format_id() -> String {

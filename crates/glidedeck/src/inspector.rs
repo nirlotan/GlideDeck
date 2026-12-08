@@ -4,7 +4,7 @@
 use crate::app::{Action, GlideDeckApp};
 use crate::theme::{self, icon};
 use eframe::egui::{self, DragValue, RichText};
-use glide_core::{assets, Color, ElementKind, Gradient, IconStyle, Shadow, Stroke, TextAlign};
+use glide_core::{assets, Color, ElementKind, Gradient, IconStyle, LineEnd, Shadow, Stroke, TextAlign};
 
 pub(crate) fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     let p = theme::palette(ui.ctx());
@@ -110,6 +110,15 @@ pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut 
         });
     });
     ui.add_space(6.0);
+    // A table or chart: its data is edited in one place.
+    if let Some(what) = crate::smart_ui::selected_smart(app) {
+        card(ui, what.title(), |ui| {
+            if crate::shell::wide_button(ui, icon::TABLE, what.edit_label(), true, true).clicked() {
+                actions.push(Action::EditSmart);
+            }
+            ui.label(RichText::new("Double-click a part to change just that part.").size(11.5).color(p.text_muted));
+        });
+    }
     if app.selection.len() == 1 {
         element_panel(app, ui, actions);
     } else {
@@ -137,6 +146,13 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
     let mut add_to_path = false;
     let used_fonts = crate::fontpick::used_families(&app.doc);
     let mut add_font = false;
+    let mut edit_link = false;
+    // The size on the canvas, and the file behind a picture, video or sound.
+    let world_size = app.doc.get(&id).cloned().map(|e| app.renderer.local_size(&e) * e.transform.scale.abs()).unwrap_or_default();
+    let file = app.doc.get(&id).and_then(|e| e.kind.media_path()).filter(|f| !f.is_empty()).map(|f| {
+        let resolved = assets::resolve(Some(&base), f);
+        (f.to_owned(), resolved.exists(), resolved.display().to_string())
+    });
     {
         let Some(el) = app.doc.get_mut(&id) else { return };
 
@@ -146,9 +162,36 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                 let hint = crate::bidi::hint(ui, &el.display_name());
                 crate::bidi::singleline(ui, "element-name", &mut el.name, |e| e.hint_text(hint).desired_width(f32::INFINITY));
                 ui.end_row();
-                label(ui, "Id");
-                ui.label(RichText::new(&el.id).monospace().size(11.5).color(p.text_muted));
-                ui.end_row();
+                if !el.kind.is_frame() {
+                    label(ui, "Link");
+                    ui.horizontal(|ui| match &el.link {
+                        Some(link) => {
+                            let short: String = link.trim_start_matches("https://").chars().take(26).collect();
+                            ui.label(RichText::new(short).size(11.5).color(p.accent)).on_hover_text(crate::edit_tools::describe_link(link));
+                            edit_link |= ui.small_button("Edit…").clicked();
+                        }
+                        None => {
+                            edit_link |= ui.small_button(format!("{}  Add link…", icon::LINK)).on_hover_text("Open a web page or jump to a slide when this is clicked in the show").clicked();
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+            if let Some((_, false, _)) = &file {
+                ui.label(RichText::new(format!("{}  The file is missing", icon::WARNING)).size(11.5).color(p.danger));
+            }
+            // Details that only matter for scripting and troubleshooting.
+            egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).color(p.text_muted)).id_salt("object-advanced").default_open(false).show(ui, |ui| {
+                grid(ui, "object-advanced-grid", |ui| {
+                    label(ui, "Id");
+                    ui.label(RichText::new(&el.id).monospace().size(11.5).color(p.text_muted));
+                    ui.end_row();
+                    if let Some((path, exists, resolved)) = &file {
+                        label(ui, "File");
+                        ui.label(RichText::new(path).monospace().size(11.0).color(if *exists { p.text_muted } else { p.danger })).on_hover_text(resolved);
+                        ui.end_row();
+                    }
+                });
             });
         });
 
@@ -162,6 +205,21 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                     ui.add(DragValue::new(&mut t.y).speed(speed).prefix("Y ").max_decimals(2));
                 });
                 ui.end_row();
+                label(ui, "Size");
+                ui.horizontal(|ui| {
+                    let (mut w, mut h) = (world_size.x, world_size.y);
+                    let speed = 1.0 / zoom;
+                    let rw = ui.add(DragValue::new(&mut w).speed(speed).range(1e-9..=f64::MAX).prefix("W ").max_decimals(1));
+                    let rh = ui.add(DragValue::new(&mut h).speed(speed).range(1e-9..=f64::MAX).prefix("H ").max_decimals(1));
+                    if rw.changed() && world_size.x > 0.0 {
+                        t.scale *= w / world_size.x;
+                    } else if rh.changed() && world_size.y > 0.0 {
+                        t.scale *= h / world_size.y;
+                    }
+                })
+                .response
+                .on_hover_text("The size on the canvas. Changing the width or the height keeps the proportions.");
+                ui.end_row();
                 label(ui, "Scale");
                 let speed = (t.scale.abs() * 0.01).max(1e-12);
                 ui.add(DragValue::new(&mut t.scale).speed(speed).range(1e-12..=1e12).max_decimals(6));
@@ -170,11 +228,14 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                 ui.add(DragValue::new(&mut t.rotation).speed(0.5).suffix("°").max_decimals(1));
                 ui.end_row();
                 label(ui, "Opacity");
-                ui.add(egui::Slider::new(&mut el.opacity, 0.0..=1.0).show_value(true));
+                let mut percent = el.opacity * 100.0;
+                if ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).suffix("%").fixed_decimals(0)).changed() {
+                    el.opacity = percent / 100.0;
+                }
                 ui.end_row();
-                label(ui, "Depth");
+                label(ui, "Parallax depth");
                 ui.add(egui::Slider::new(&mut el.parallax, -0.5..=0.9).fixed_decimals(2))
-                    .on_hover_text("Parallax in the show: above 0 the object is far away and drifts slower than the slides; below 0 it is near and moves faster. 0 = on the canvas.");
+                    .on_hover_text("How far away the object seems in the show. Above 0 it is in the distance and drifts slower than the slides; below 0 it is close and moves faster. 0 = flat on the canvas.");
                 ui.end_row();
                 label(ui, "");
                 ui.horizontal(|ui| {
@@ -341,11 +402,8 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
             ElementKind::Image(m) => card(ui, "Image", |ui| {
                 let resolved = assets::resolve(Some(&base), &m.path);
                 let exists = resolved.exists();
+                let _ = exists;
                 grid(ui, "image", |ui| {
-                    label(ui, "File");
-                    ui.label(RichText::new(&m.path).monospace().size(11.0).color(if exists { p.text_muted } else { p.danger }))
-                        .on_hover_text(resolved.display().to_string());
-                    ui.end_row();
                     size_row(ui, &mut m.width, &mut m.height);
                 });
                 grid(ui, "image-mask", |ui| {
@@ -408,9 +466,6 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
             }),
             ElementKind::Svg(m) => card(ui, "Vector graphic", |ui| {
                 grid(ui, "svg", |ui| {
-                    label(ui, "File");
-                    ui.label(RichText::new(&m.path).monospace().size(11.0).color(p.text_muted));
-                    ui.end_row();
                     size_row(ui, &mut m.width, &mut m.height);
                 });
                 ui.label(RichText::new("Rendered as true vectors — crisp at any zoom, exported to PowerPoint as SVG.").size(11.5).color(p.text_muted));
@@ -418,23 +473,17 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
             ElementKind::Video(m) => card(ui, if m.url.is_some() { "Web video" } else { "Video" }, |ui| {
                 video_status = Some(m.clone());
                 grid(ui, "video", |ui| {
-                    match &m.url {
-                        Some(url) => {
-                            label(ui, "Link");
-                            ui.horizontal(|ui| {
-                                let short: String = url.trim_start_matches("https://").trim_start_matches("www.").chars().take(34).collect();
-                                ui.label(RichText::new(short).monospace().size(11.0).color(p.text_muted)).on_hover_text(url);
-                                if ui.small_button(icon::ARROW_SQUARE_OUT).on_hover_text("Open in the browser").clicked() {
-                                    crate::webvideo::open_in_browser(url);
-                                }
-                            });
-                        }
-                        None => {
-                            label(ui, "File");
-                            ui.label(RichText::new(&m.path).monospace().size(11.0).color(p.text_muted));
-                        }
+                    if let Some(url) = &m.url {
+                        label(ui, "Video");
+                        ui.horizontal(|ui| {
+                            let short: String = url.trim_start_matches("https://").trim_start_matches("www.").chars().take(34).collect();
+                            ui.label(RichText::new(short).monospace().size(11.0).color(p.text_muted)).on_hover_text(url);
+                            if ui.small_button(icon::ARROW_SQUARE_OUT).on_hover_text("Open in the browser").clicked() {
+                                crate::webvideo::open_in_browser(url);
+                            }
+                        });
+                        ui.end_row();
                     }
-                    ui.end_row();
                     size_row(ui, &mut m.width, &mut m.height);
                     label(ui, "Corners");
                     let max = m.width.min(m.height) / 2.0;
@@ -453,8 +502,62 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                     ui.end_row();
                 });
             }),
+            ElementKind::Line(l) => card(ui, "Line", |ui| {
+                grid(ui, "line", |ui| {
+                    label(ui, "Length");
+                    ui.add(DragValue::new(&mut l.length).speed(1.0).range(1.0..=f64::MAX).max_decimals(1));
+                    ui.end_row();
+                    label(ui, "Thickness");
+                    ui.add(DragValue::new(&mut l.width).speed(0.25).range(0.25..=400.0).max_decimals(2));
+                    ui.end_row();
+                    label(ui, "Color");
+                    color_pick(ui, &mut l.color);
+                    ui.end_row();
+                    for (name, end) in [("Start", &mut l.start), ("End", &mut l.end)] {
+                        label(ui, name);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for e in LineEnd::ALL {
+                                ui.selectable_value(end, e, e.label());
+                            }
+                        });
+                        ui.end_row();
+                    }
+                    label(ui, "Style");
+                    ui.checkbox(&mut l.dashed, "Dashed");
+                    ui.end_row();
+                });
+                if l.from.is_some() || l.to.is_some() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(format!("{}  Connected: it follows the objects at its ends.", icon::LINK)).size(11.5).color(p.text_muted));
+                        if ui.small_button("Detach").clicked() {
+                            (l.from, l.to) = (None, None);
+                        }
+                    });
+                } else {
+                    ui.label(RichText::new("Drag an end onto an object to connect the line to it.").size(11.5).color(p.text_muted));
+                }
+            }),
+            ElementKind::Audio(m) => card(ui, "Sound clip", |ui| {
+                video_status = Some(m.clone());
+                grid(ui, "audio", |ui| {
+                    size_row(ui, &mut m.width, &mut m.height);
+                    label(ui, "Playback");
+                    ui.checkbox(&mut m.autoplay, "Play when the show reaches its slide");
+                    ui.end_row();
+                    label(ui, "");
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut m.looping, "Loop");
+                        ui.checkbox(&mut m.muted, "Mute");
+                    });
+                    ui.end_row();
+                });
+                ui.label(RichText::new("The speaker tile shows in the editor and the show. Hide the object to play the sound without it.").size(11.5).color(p.text_muted));
+            }),
         }
 
+        // (Lines and sound clips have their own cards above.)
         // Effects: shadow (shapes, visible frames, images) and gradient (shapes).
         let shadowable = match &el.kind {
             ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Image(_) => true,
@@ -524,6 +627,9 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
     }
     if add_to_path {
         actions.push(Action::AddSelectedFrameToPath);
+    }
+    if edit_link {
+        actions.push(Action::EditLink);
     }
     if add_font
         && let Some(family) = crate::fontpick::add_font_file(app, ui.ctx())
@@ -652,6 +758,8 @@ pub fn layers(app: &mut GlideDeckApp, ui: &mut egui::Ui) {
                     ElementKind::Image(_) => icon::IMAGE,
                     ElementKind::Svg(_) => icon::BEZIER_CURVE,
                     ElementKind::Video(_) => icon::FILM_STRIP,
+                    ElementKind::Line(_) => icon::LINE_SEGMENT,
+                    ElementKind::Audio(_) => icon::SPEAKER_HIGH,
                 };
                 ui.horizontal(|ui| {
                     let text = RichText::new(format!("{glyph}   {}", el.display_name())).color(if el.hidden { p.text_muted } else { p.text });

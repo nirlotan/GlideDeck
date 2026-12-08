@@ -23,6 +23,8 @@ pub struct Presenting {
     was_fullscreen: bool,
     /// A black or white screen hiding the show (B / W).
     pub blank: Option<Color32>,
+    /// The pointer is a laser dot (L).
+    pub laser: bool,
     /// The presenter console, when presenting with presenter view.
     pub console: Option<Console>,
     /// Which of the current slide's animations have played.
@@ -61,6 +63,7 @@ struct Nav {
     exit: bool,
     black: bool,
     white: bool,
+    laser: bool,
 }
 
 impl Nav {
@@ -79,6 +82,7 @@ impl Nav {
             // B / period black out the screen (what clickers send); W whites it out.
             n.black = i.key_pressed(Key::B) || i.key_pressed(Key::Period);
             n.white = i.key_pressed(Key::W) || i.key_pressed(Key::Comma);
+            n.laser = i.key_pressed(Key::L);
         });
         n
     }
@@ -153,6 +157,7 @@ impl GlideDeckApp {
             last_activity: now,
             was_fullscreen,
             blank: None,
+            laser: false,
             console,
             builds: crate::anim::BuildClock::fresh(&self.doc, step),
             now,
@@ -190,7 +195,7 @@ impl GlideDeckApp {
             .elements
             .iter()
             .filter_map(|e| match &e.kind {
-                glide_core::ElementKind::Video(m) if !e.hidden => Some((e.transform.position(), m.clone())),
+                glide_core::ElementKind::Video(m) | glide_core::ElementKind::Audio(m) if !e.hidden => Some((e.transform.position(), m.clone())),
                 _ => None,
             })
             .collect();
@@ -241,10 +246,15 @@ impl GlideDeckApp {
         let p = self.presenting.as_ref()?;
         let builds = self.doc.path.iter().any(|s| !s.builds.is_empty());
         let parallax = self.doc.elements.iter().any(|e| e.parallax != 0.0);
-        if !builds && !parallax {
+        let footer = !self.doc.footer.is_off();
+        if !builds && !parallax && !footer {
             return None;
         }
         let mut scene = if builds { crate::anim::scene(&self.doc, &p.builds, p.now, &mut self.renderer) } else { self.doc.clone() };
+        // Slide numbers and the footer are drawn like any other text.
+        if footer && let Some(d) = glide_core::footer::decorate(&scene) {
+            scene = d;
+        }
         crate::anim::apply_parallax(&mut scene, &self.camera, self.viewport());
         Some(scene)
     }
@@ -254,6 +264,9 @@ impl GlideDeckApp {
         let Some(p) = &mut self.presenting else { return false };
         if nav.exit {
             return true;
+        }
+        if nav.laser {
+            p.laser = !p.laser;
         }
         if nav.black || nav.white {
             let color = if nav.black { Color32::BLACK } else { Color32::WHITE };
@@ -366,11 +379,32 @@ fn show_view(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Frame, r
     {
         let world = app.camera.screen_to_world(crate::canvas::dvec(p - rect.min), viewport);
         let hit = app.doc.elements.iter().rev().find(|e| {
-            matches!(e.kind, glide_core::ElementKind::Video(_)) && !e.hidden && e.hit_test(world, e.kind.intrinsic_size().unwrap_or_default(), 0.0)
+            matches!(e.kind, glide_core::ElementKind::Video(_) | glide_core::ElementKind::Audio(_)) && !e.hidden && e.hit_test(world, e.kind.intrinsic_size().unwrap_or_default(), 0.0)
         });
         if let Some(v) = hit.map(|e| e.id.clone()) {
             app.toggle_video(&v);
             nav.next = false;
+        } else if let Some(link) = link_at(app, world) {
+            // A link on the object: another slide, or a page in the browser.
+            nav.next = false;
+            match link.strip_prefix('#').and_then(|n| n.parse::<usize>().ok()) {
+                Some(n) if n >= 1 && n <= app.doc.path.len() => app.present_go(n - 1),
+                Some(_) => {}
+                None => crate::webvideo::open_in_browser(&link),
+            }
+        }
+    }
+    // Over a link the pointer is a hand; as a laser it is a red dot.
+    let laser = app.presenting.as_ref().is_some_and(|p| p.laser);
+    let hover = response.hover_pos();
+    if let Some(p) = hover {
+        if laser {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+        } else {
+            let world = app.camera.screen_to_world(crate::canvas::dvec(p - rect.min), viewport);
+            if link_at(app, world).is_some() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
         }
     }
     if app.apply_nav(&nav) {
@@ -417,7 +451,28 @@ fn show_view(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Frame, r
     if let Some(color) = app.presenting.as_ref().and_then(|p| p.blank) {
         ui.painter().rect_filled(rect, 0, color);
     }
+    if laser && let Some(p) = hover {
+        let red = Color32::from_rgb(0xFF, 0x2D, 0x2D);
+        for (radius, alpha) in [(22.0, 26), (14.0, 60), (9.0, 120)] {
+            ui.painter().circle_filled(p, radius, Color32::from_rgba_unmultiplied(0xFF, 0x2D, 0x2D, alpha));
+        }
+        ui.painter().circle_filled(p, 5.0, red);
+        ui.painter().circle_filled(p, 2.0, Color32::from_rgb(0xFF, 0xE0, 0xE0));
+        ctx.request_repaint();
+    }
     false
+}
+
+/// The link of the topmost linked object under a point of the show.
+fn link_at(app: &mut GlideDeckApp, world: DVec2) -> Option<String> {
+    let text = &mut app.renderer.text;
+    app.doc
+        .elements
+        .iter()
+        .rev()
+        .filter(|e| !e.hidden && !e.kind.is_frame() && e.link.as_deref().is_some_and(|l| !l.trim().is_empty()))
+        .find(|e| e.hit_test(world, glide_render::local_size(text, &e.kind), 0.0))
+        .and_then(|e| e.link.clone())
 }
 
 pub fn present_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

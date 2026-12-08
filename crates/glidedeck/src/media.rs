@@ -14,6 +14,7 @@ use glide_core::{assets, Element, ElementKind, Media, TextBlock, Transform};
 const CLIPBOARD_TAG: &str = "glidedeck/elements";
 pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg"];
 pub const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv"];
+pub const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus", "aiff", "aif"];
 
 fn ext_in(p: &Path, list: &[&str]) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| list.contains(&e.to_ascii_lowercase().as_str()))
@@ -73,6 +74,35 @@ impl GlideDeckApp {
         }
         el.name = name;
         self.doc.add(el)
+    }
+
+    /// Imports sound files: each becomes a small speaker tile that plays the clip.
+    pub fn import_audio_files(&mut self, ctx: &egui::Context, files: &[PathBuf], at_screen: Option<DVec2>) {
+        let base = self.base_dir();
+        let mut added = Vec::new();
+        for (i, f) in files.iter().enumerate() {
+            match assets::import_file(&base, f) {
+                Ok(reference) => {
+                    let name = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    let id = self.add_media_element(ElementKind::Audio, reference, (96.0, 96.0), name, at_screen, i, 1.0);
+                    if let Some(ElementKind::Audio(m)) = self.doc.get_mut(&id).map(|e| &mut e.kind) {
+                        m.autoplay = true;
+                    }
+                    added.push(id);
+                }
+                Err(e) => self.notify(ctx, format!("Could not import {}: {e}", f.display())),
+            }
+        }
+        if !added.is_empty() {
+            self.selection = added;
+            self.tool = Tool::Select;
+            let msg = if glide_render::video::ffmpeg_path().is_none() {
+                "Sound added. Install FFmpeg to play it (see the Design tab)."
+            } else {
+                "Sound added. It plays when the show reaches its slide; click the tile to play it now."
+            };
+            self.notify(ctx, msg);
+        }
     }
 
     /// Imports video files (copied into assets/, played with FFmpeg).
@@ -321,10 +351,15 @@ impl GlideDeckApp {
         }
         let pointer = ctx.pointer_hover_pos().filter(|p| self.canvas_rect.contains(*p)).map(|p| crate::canvas::dvec(p - self.canvas_rect.min));
         let events = ctx.input(|i| i.events.clone());
+        let mut out = Vec::new();
         for ev in events {
             match ev {
                 egui::Event::Paste(text) => {
                     self.paste_consumed = true;
+                    if ctx.input(|i| i.modifiers.command && i.modifiers.alt) {
+                        out.push(Action::PasteStyle);
+                        continue;
+                    }
                     if ctx.input(|i| i.modifiers.command && i.modifiers.shift) {
                         self.paste_plain_text(ctx, Some(text), pointer);
                         continue;
@@ -345,7 +380,9 @@ impl GlideDeckApp {
                     if std::mem::take(&mut self.paste_consumed) {
                         continue;
                     }
-                    if modifiers.command && modifiers.shift {
+                    if modifiers.command && modifiers.alt {
+                        out.push(Action::PasteStyle);
+                    } else if modifiers.command && modifiers.shift {
                         self.paste_plain_text(ctx, None, pointer);
                     } else if modifiers.command {
                         self.paste_from_clipboard(ctx, pointer);
@@ -354,7 +391,7 @@ impl GlideDeckApp {
                 _ => {}
             }
         }
-        Vec::new()
+        out
     }
 
     /// Files dropped onto the window: images are imported at the drop point,

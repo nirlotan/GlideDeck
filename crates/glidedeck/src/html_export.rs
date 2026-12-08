@@ -157,6 +157,9 @@ fn element_json(cx: &mut Ctx, el: &Element, effects: &[Effect]) -> Value {
     if let Some(sh) = el.shadow {
         m.insert("sh".into(), json!({ "c": hex(sh.color), "b": r4(sh.blur), "x": r4(sh.x), "y": r4(sh.y) }));
     }
+    if let Some(link) = el.link.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        m.insert("link".into(), json!(link));
+    }
     let gradient = |g: &Option<glide_core::Gradient>| g.map(|g| json!({ "to": hex(g.to), "a": r4(g.angle) }));
     let stroke = |s: &Option<glide_core::Stroke>| s.as_ref().map(|s| json!({ "c": hex(s.color), "w": r4(s.width) }));
     match &el.kind {
@@ -172,6 +175,24 @@ fn element_json(cx: &mut Ctx, el: &Element, effects: &[Effect]) -> Value {
             m.insert("fill".into(), json!(e.fill.map(hex)));
             m.insert("grad".into(), json!(gradient(&e.gradient)));
             m.insert("stroke".into(), json!(stroke(&e.stroke)));
+        }
+        // A line is one filled outline, drawn like an icon.
+        ElementKind::Line(l) => {
+            m.insert("k".into(), json!("icon"));
+            m.insert("color".into(), json!(hex(l.color)));
+            m.insert("d".into(), json!(path_to_svg(&glide_render::commands_to_path(&glide_render::line_outline(l)), 3)));
+        }
+        ElementKind::Audio(media) => {
+            let (rad, glyph) = glide_render::audio_tile(cx.text, media);
+            m.insert("k".into(), json!("audio"));
+            m.insert("rad".into(), json!(r4(rad)));
+            m.insert("fill".into(), json!(hex(glide_render::AUDIO_TILE)));
+            m.insert("color".into(), json!(hex(glide_render::AUDIO_GLYPH)));
+            m.insert("d".into(), json!(glyph.map(|c| path_to_svg(&glide_render::commands_to_path(&c), 3)).unwrap_or_default()));
+            m.insert("src".into(), json!(cx.copy_video(&media.path)));
+            m.insert("loop".into(), json!(media.looping));
+            m.insert("muted".into(), json!(media.muted));
+            m.insert("autoplay".into(), json!(media.autoplay));
         }
         ElementKind::Frame(f) => {
             m.insert("k".into(), json!("frame"));
@@ -267,6 +288,9 @@ fn element_json(cx: &mut Ctx, el: &Element, effects: &[Effect]) -> Value {
 
 /// The deck as the player's JSON.
 pub fn deck_json(doc: &Document, text: &mut TextEngine, base: Option<PathBuf>, media_dir: Option<(PathBuf, String)>) -> (Value, HtmlReport) {
+    // Slide numbers and the footer are drawn like any other text.
+    let decorated = glide_core::footer::decorate(doc);
+    let doc = decorated.as_ref().unwrap_or(doc);
     let mut cx = Ctx { text, base, media_dir, report: HtmlReport::default(), media: Map::new() };
     let effects = effects_by_element(doc);
     let index: std::collections::HashMap<&str, usize> = doc.elements.iter().enumerate().map(|(i, e)| (e.id.as_str(), i)).collect();

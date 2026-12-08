@@ -23,6 +23,8 @@ pub enum Tool {
     Rect,
     Ellipse,
     Text,
+    Line,
+    Arrow,
 }
 
 impl Tool {
@@ -34,6 +36,8 @@ impl Tool {
             Tool::Rect => "Rectangle",
             Tool::Ellipse => "Ellipse",
             Tool::Text => "Text",
+            Tool::Line => "Line",
+            Tool::Arrow => "Arrow",
         }
     }
 
@@ -45,6 +49,8 @@ impl Tool {
             Tool::Rect => icon::SQUARE,
             Tool::Ellipse => icon::CIRCLE,
             Tool::Text => icon::TEXT_T,
+            Tool::Line => icon::LINE_SEGMENT,
+            Tool::Arrow => icon::ARROW_UP_RIGHT,
         }
     }
 
@@ -56,10 +62,17 @@ impl Tool {
             Tool::Rect => Key::R,
             Tool::Ellipse => Key::O,
             Tool::Text => Key::T,
+            Tool::Line => Key::L,
+            Tool::Arrow => Key::A,
         }
     }
 
-    pub const ALL: [Tool; 6] = [Tool::Select, Tool::Hand, Tool::Frame, Tool::Rect, Tool::Ellipse, Tool::Text];
+    pub const ALL: [Tool; 8] = [Tool::Select, Tool::Hand, Tool::Frame, Tool::Rect, Tool::Ellipse, Tool::Text, Tool::Line, Tool::Arrow];
+
+    /// A tool that draws a new object.
+    pub fn creates(self) -> bool {
+        !matches!(self, Tool::Select | Tool::Hand)
+    }
 }
 
 pub use crate::shell::SideTab;
@@ -147,6 +160,25 @@ pub enum Action {
     OpenPalette,
     /// Shows a tab of the side panel.
     SetSideTab(SideTab),
+    // Working with several objects.
+    Group,
+    Ungroup,
+    CopyStyle,
+    PasteStyle,
+    /// Opens the link dialog for the selection.
+    EditLink,
+    ShowFind,
+    CheckSpelling,
+    ShowPreferences,
+    StartTour,
+    InsertTable,
+    InsertChart,
+    /// Opens the data of the selected table or chart.
+    EditSmart,
+    InsertAudio,
+    ToggleTrackpad,
+    ToggleAutosave,
+    Quit,
 }
 
 const fn sc(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
@@ -215,6 +247,15 @@ pub const SC_PASTE: KeyboardShortcut = sc(Modifiers::COMMAND, Key::V);
 pub const SC_ICONS: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::K);
 pub const SC_LAYOUTS: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::L);
 pub const SC_PALETTE: KeyboardShortcut = sc(Modifiers::COMMAND, Key::K);
+pub const SC_GROUP: KeyboardShortcut = sc(Modifiers::COMMAND, Key::G);
+pub const SC_UNGROUP: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
+// Ctrl/Cmd+Shift+V is "paste as plain text", so style copying uses Alt (Option on a Mac).
+pub const SC_COPY_STYLE: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C);
+pub const SC_PASTE_STYLE: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::ALT), Key::V);
+pub const SC_FIND: KeyboardShortcut = sc(Modifiers::COMMAND, Key::F);
+pub const SC_PREFS: KeyboardShortcut = sc(Modifiers::COMMAND, Key::Comma);
+pub const SC_SPELLING: KeyboardShortcut = sc(Modifiers::NONE, Key::F7);
+pub const SC_LINK: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::U);
 
 pub struct GlideDeckApp {
     pub doc: Document,
@@ -297,6 +338,22 @@ pub struct GlideDeckApp {
     pub anim_together: bool,
     /// An animation preview playing on the canvas.
     pub anim_preview: Option<crate::anim_ui::AnimPreview>,
+    /// The look picked up with Copy style.
+    pub style_clip: Option<crate::edit_tools::StyleClip>,
+    pub link_dialog: crate::edit_tools::LinkDialog,
+    pub find: crate::edit_tools::FindState,
+    /// Settings kept between sessions.
+    pub prefs: crate::prefs::Prefs,
+    pub show_prefs: bool,
+    /// The step of the guided tour, while it runs.
+    pub tour: Option<usize>,
+    /// The table or chart dialog, while open.
+    pub smart_dialog: Option<crate::smart_ui::SmartDialog>,
+    pub spelling: crate::spell::Spelling,
+    /// The menu bar at the top of the screen (macOS).
+    pub native_menu: crate::native_menu::NativeMenu,
+    /// Where the parts of the window are, for the tour to point at.
+    pub ui_rects: crate::prefs::UiRects,
     toast: Option<(String, f64)>,
     title_shown: String,
     allow_close: bool,
@@ -324,6 +381,10 @@ impl GlideDeckApp {
             None => (crate::demo::demo_document(), None),
         };
         let session_dir = std::env::temp_dir().join("glidedeck-unsaved").join(format!("session-{}", std::process::id()));
+        let prefs = crate::prefs::Prefs::load();
+        if let Some(t) = prefs.theme_preference() {
+            cc.egui_ctx.set_theme(t);
+        }
         let mut app = GlideDeckApp {
             history: History::new(&doc),
             saved: doc.clone(),
@@ -341,7 +402,7 @@ impl GlideDeckApp {
             snapshots: Default::default(),
             show_grid: true,
             show_frames: false,
-            scroll_pans: false,
+            scroll_pans: prefs.trackpad,
             show_slides: true,
             show_inspector: true,
             updater: Default::default(),
@@ -379,6 +440,16 @@ impl GlideDeckApp {
             anim_trigger: glide_core::Trigger::OnClick,
             anim_together: false,
             anim_preview: None,
+            style_clip: None,
+            link_dialog: Default::default(),
+            find: Default::default(),
+            tour: (!prefs.tour_seen).then_some(0),
+            prefs,
+            show_prefs: false,
+            smart_dialog: None,
+            spelling: Default::default(),
+            native_menu: Default::default(),
+            ui_rects: Default::default(),
             toast: None,
             title_shown: String::new(),
             allow_close: false,
@@ -603,7 +674,7 @@ impl GlideDeckApp {
 
     /// Toggles playback of a video element. Returns the new playing state.
     pub fn toggle_video(&mut self, id: &str) -> bool {
-        let Some(glide_core::Element { kind: ElementKind::Video(m), .. }) = self.doc.get(id).cloned() else { return false };
+        let Some(glide_core::Element { kind: ElementKind::Video(m) | ElementKind::Audio(m), .. }) = self.doc.get(id).cloned() else { return false };
         let status = self.renderer.video_status(m.source());
         // A web video that can't play here opens in the browser instead.
         if m.url.is_some() && matches!(status, glide_render::VideoStatus::Unavailable(_)) {
@@ -737,6 +808,7 @@ impl GlideDeckApp {
             Action::Delete => self.delete_selection(),
             Action::Duplicate => {
                 let offset = self.camera.screen_delta_to_world(DVec2::new(24.0, 24.0));
+                self.select_whole_groups();
                 let copies: Vec<_> =
                     self.doc.elements.iter().filter(|e| self.selection.contains(&e.id)).cloned().collect();
                 self.paste_elements(copies, offset);
@@ -844,7 +916,42 @@ impl GlideDeckApp {
                 self.show_inspector = true;
                 self.side_tab = tab;
             }
-            Action::SetTheme(t) => ctx.set_theme(t),
+            Action::SetTheme(t) => {
+                ctx.set_theme(t);
+                self.prefs.set_theme(t);
+            }
+            Action::Group => self.group_selection(),
+            Action::Ungroup => self.ungroup_selection(),
+            Action::CopyStyle => self.copy_style(ctx),
+            Action::PasteStyle => self.paste_style(ctx),
+            Action::EditLink => {
+                if self.selection.is_empty() {
+                    self.notify(ctx, "Select an object first, then add a link to it");
+                } else {
+                    self.open_link_dialog();
+                }
+            }
+            Action::ShowFind => self.show_find(),
+            Action::CheckSpelling => crate::spell::start(self, ctx),
+            Action::ShowPreferences => self.show_prefs = true,
+            Action::StartTour => self.tour = Some(0),
+            Action::InsertTable => self.smart_dialog = Some(crate::smart_ui::SmartDialog::new_table()),
+            Action::InsertChart => self.smart_dialog = Some(crate::smart_ui::SmartDialog::new_chart()),
+            Action::EditSmart => crate::smart_ui::edit_selected(self),
+            Action::InsertAudio => {
+                if let Some(files) = rfd::FileDialog::new().add_filter("Sound", crate::media::AUDIO_EXTS).pick_files() {
+                    self.import_audio_files(ctx, &files, None);
+                }
+            }
+            Action::ToggleTrackpad => {
+                self.scroll_pans = !self.scroll_pans;
+                self.prefs.set_trackpad(self.scroll_pans);
+            }
+            Action::ToggleAutosave => {
+                let on = !self.autosave.enabled;
+                self.autosave.set_enabled(on);
+            }
+            Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::ToggleShortcuts => self.show_shortcuts = !self.show_shortcuts,
             Action::ShowAbout => self.updater.open = true,
             Action::CheckForUpdates => {
@@ -921,12 +1028,39 @@ impl GlideDeckApp {
     /// Adds copies of elements (new ids), offset in world space, and selects them.
     pub fn paste_elements(&mut self, elements: Vec<Element>, offset: DVec2) {
         self.selection.clear();
+        // Copies form their own groups, and connectors follow the copies.
+        let mut ids: Vec<(String, String)> = Vec::new();
+        let mut groups: Vec<(String, String)> = Vec::new();
+        for g in elements.iter().filter_map(|e| e.group.clone()) {
+            if !groups.iter().any(|(old, _)| *old == g) {
+                let new = self.doc.generate_id(&format!("group{}-", groups.len() + 1));
+                // A whole table or chart stays one.
+                let whole = self.doc.group_members(&g).iter().all(|m| elements.iter().any(|e| e.id == *m));
+                if whole && let Some(mut smart) = self.doc.smart.iter().find(|s| s.group == g).cloned() {
+                    smart.group = new.clone();
+                    self.doc.smart.push(smart);
+                }
+                groups.push((g, new));
+            }
+        }
         for mut el in elements {
-            el.id.clear();
+            let old = std::mem::take(&mut el.id);
             el.locked = false;
             el.transform.set_position(el.transform.position() + offset);
+            if let Some(g) = &el.group {
+                el.group = groups.iter().find(|(o, _)| o == g).map(|(_, n)| n.clone());
+            }
             let id = self.doc.add(el);
+            ids.push((old, id.clone()));
             self.selection.push(id);
+        }
+        let new_ids = self.selection.clone();
+        for el in self.doc.elements.iter_mut().filter(|e| new_ids.contains(&e.id)) {
+            if let ElementKind::Line(l) = &mut el.kind {
+                for end in [&mut l.from, &mut l.to] {
+                    *end = end.as_ref().and_then(|old| ids.iter().find(|(o, _)| o == old)).map(|(_, n)| n.clone());
+                }
+            }
         }
     }
 
@@ -1087,7 +1221,8 @@ impl GlideDeckApp {
         let Some(out) = rfd::FileDialog::new().add_filter("PDF document", &["pdf"]).set_file_name(format!("{name}.pdf")).save_file() else {
             return;
         };
-        match crate::pdf::export(&mut self.renderer, &self.doc, &out, crate::pdf::PdfOptions::default()) {
+        let decorated = glide_core::footer::decorate(&self.doc);
+        match crate::pdf::export(&mut self.renderer, decorated.as_ref().unwrap_or(&self.doc), &out, crate::pdf::PdfOptions::default()) {
             Ok(r) => self.notify(ctx, format!("Exported {} pages to {}", r.pages, out.display())),
             Err(e) => self.error_dialog(&format!("PDF export failed: {e}")),
         }
@@ -1201,6 +1336,7 @@ impl GlideDeckApp {
             // Clipboard: egui turns the platform shortcuts into events.
             for ev in &i.events {
                 match ev {
+                    egui::Event::Copy if i.modifiers.alt => actions.push(Action::CopyStyle),
                     egui::Event::Copy => actions.push(Action::Copy),
                     // Ctrl/⌘+Shift+X arrives as a cut too: strikethrough.
                     egui::Event::Cut if i.modifiers.shift => actions.push(Action::FormatText(crate::textformat::TextFormat::Strike)),
@@ -1248,6 +1384,11 @@ impl GlideDeckApp {
                 (SC_ZOOM_IN, Action::ZoomIn),
                 (SC_ZOOM_OUT, Action::ZoomOut),
                 (SC_FRAME_VIEW, Action::FrameFromView),
+                (SC_FIND, Action::ShowFind),
+                (SC_UNGROUP, Action::Ungroup),
+                (SC_GROUP, Action::Group),
+                (SC_LINK, Action::EditLink),
+                (SC_PREFS, Action::ShowPreferences),
                 (SC_INSERT_IMAGE, Action::InsertImage),
                 (SC_ICONS, Action::ShowIcons),
                 (SC_LAYOUTS, Action::ShowLayouts),
@@ -1265,6 +1406,7 @@ impl GlideDeckApp {
                 (Key::G, Action::ToggleGrid),
                 (Key::F1, Action::ToggleShortcuts),
                 (Key::F2, Action::EditText),
+                (Key::F7, Action::CheckSpelling),
                 (Key::Enter, Action::EditText),
                 (Key::OpenBracket, Action::RotateView(-15.0)),
                 (Key::CloseBracket, Action::RotateView(15.0)),
@@ -1360,7 +1502,11 @@ impl GlideDeckApp {
             }
             self.target = Some(target);
         }
-        let preview = if editor { self.preview_scene(ui.ctx()) } else { None };
+        let mut preview = if editor { self.preview_scene(ui.ctx()) } else { None };
+        // The editor shows slide numbers and the footer as the show will.
+        if editor && let Some(d) = glide_core::footer::decorate(preview.as_ref().unwrap_or(&self.doc)) {
+            preview = Some(d);
+        }
         let target = self.target.as_ref().expect("target ensured above");
         let opts = glide_render::RenderOptions { show_grid: editor && self.show_grid, pixels_per_point: ppp as f64 };
         self.stats = self.renderer.render(target, preview.as_ref().unwrap_or(&self.doc), &self.camera, self.viewport(), &opts);
@@ -1417,7 +1563,11 @@ impl eframe::App for GlideDeckApp {
         if let Some(show) = self.start_show.take() {
             self.start_presenting(&ctx, show.step, show.presenter);
         }
+        let from_menu = crate::native_menu::sync(self, &ctx);
         if self.presenting.is_some() {
+            if from_menu.contains(&Action::Quit) {
+                self.perform(&ctx, Action::Quit);
+            }
             crate::present::present_ui(self, ui, frame);
             self.update_title(&ctx);
             return;
@@ -1425,28 +1575,39 @@ impl eframe::App for GlideDeckApp {
 
         let mut actions = self.collect_shortcuts(&ctx);
         actions.extend(self.handle_paste_events(&ctx));
+        let now = ctx.input(|i| i.time);
+        actions = self.native_menu.merge(from_menu, actions, now);
         let p = theme::palette(&ctx);
 
-        egui::Panel::top("top-bar")
+        let top = egui::Panel::top("top-bar")
             .frame(egui::Frame::new().fill(p.surface).inner_margin(egui::Margin::symmetric(12, 8)))
-            .show(ui, |ui| actions.extend(crate::shell::top_bar(self, ui)));
+            .show(ui, |ui| actions.extend(crate::shell::top_bar(self, ui)))
+            .response
+            .rect;
+        self.ui_rects.top = top;
         if self.show_slides {
-            egui::Panel::bottom("path-strip")
+            self.ui_rects.strip = egui::Panel::bottom("path-strip")
                 .frame(egui::Frame::new().fill(p.surface).inner_margin(egui::Margin { left: 14, right: 0, top: 10, bottom: 8 }))
-                .show(ui, |ui| actions.extend(crate::slides::path_strip(self, ui, frame)));
+                .show(ui, |ui| actions.extend(crate::slides::path_strip(self, ui, frame)))
+                .response
+                .rect;
         }
-        egui::Panel::left("tool-rail")
+        self.ui_rects.rail = egui::Panel::left("tool-rail")
             .frame(egui::Frame::new().fill(p.surface).inner_margin(egui::Margin::symmetric(8, 10)))
             .resizable(false)
-            .exact_size(56.0)
-            .show(ui, |ui| actions.extend(crate::shell::tool_rail(self, ui)));
+            .exact_size(crate::shell::RAIL_WIDTH)
+            .show(ui, |ui| actions.extend(crate::shell::tool_rail(self, ui)))
+            .response
+            .rect;
         if self.show_inspector {
-            egui::Panel::right("side-panel")
+            self.ui_rects.side = egui::Panel::right("side-panel")
                 .frame(egui::Frame::new().fill(p.surface).inner_margin(egui::Margin::symmetric(12, 10)))
                 .resizable(true)
                 .default_size(300.0)
                 .size_range(264.0..=440.0)
-                .show(ui, |ui| actions.extend(crate::shell::side_panel(self, ui)));
+                .show(ui, |ui| actions.extend(crate::shell::side_panel(self, ui)))
+                .response
+                .rect;
         }
         egui::CentralPanel::no_frame()
             .frame(egui::Frame::new().fill(p.app_bg).inner_margin(egui::Margin::same(10)))
@@ -1464,6 +1625,12 @@ impl eframe::App for GlideDeckApp {
         crate::arrange_ui::arrange_window(self, &ctx);
         crate::update::about_window(self, &ctx);
         crate::galleries::design_check_window(self, &ctx);
+        crate::edit_tools::link_window(self, &ctx);
+        crate::edit_tools::find_window(self, &ctx);
+        crate::prefs::preferences_window(self, &ctx);
+        crate::smart_ui::smart_window(self, &ctx);
+        crate::spell::spelling_window(self, &ctx);
+        crate::prefs::tour(self, &ctx);
         let mut more = crate::galleries::template_gallery(self, &ctx, frame);
         more.extend(crate::galleries::layout_gallery(self, &ctx, frame));
         for a in more {
@@ -1474,6 +1641,10 @@ impl eframe::App for GlideDeckApp {
         let busy = ctx.input(|i| i.pointer.any_down()) || ctx.text_edit_focused() || self.text_edit.is_some();
         // Animations of deleted objects go with them.
         crate::anim::prune(&mut self.doc);
+        crate::edit_tools::prune_smart(&mut self.doc);
+        // Connector lines follow the objects they are attached to.
+        let text = &mut self.renderer.text;
+        self.doc.relayout_connectors(|e| glide_render::local_size(text, &e.kind));
         self.history.track(&self.doc, busy);
         self.update_title(&ctx);
         if self.toast.as_ref().is_some_and(|(_, until)| ctx.input(|i| i.time) < *until) {

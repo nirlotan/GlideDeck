@@ -6,7 +6,7 @@ use crate::theme::{self, icon};
 use eframe::egui::{self, Color32, CursorIcon, PointerButton, Pos2, Sense, Shape, StrokeKind};
 use glam::DVec2;
 use glide_core::{
-    Aabb, Camera, CameraTween, Element, ElementKind, EllipseShape, Frame, RectShape, Transform,
+    Aabb, Camera, CameraTween, Element, ElementKind, EllipseShape, Frame, LineEnd, LineShape, RectShape, Transform,
 };
 
 /// Natural-log zoom per scrolled point; one wheel notch (~40 pt) ≈ 1.17x.
@@ -85,6 +85,30 @@ pub enum Drag {
         start_angle: f64,
         start_rotation: f64,
     },
+    /// Dragging one end of a line; the other end stays where it is.
+    LineEnd {
+        id: String,
+        /// World position of the end that stays.
+        fixed: DVec2,
+        /// The dragged end is the line's start.
+        start: bool,
+    },
+    /// Resizing several objects together about the opposite corner of their box.
+    ResizeMany {
+        anchor: DVec2,
+        diag: DVec2,
+        /// Each object's id, position and scale when the drag began.
+        items: Vec<(String, DVec2, f64)>,
+        cursor: CursorIcon,
+    },
+}
+
+/// `to`, moved so the direction from `from` is a multiple of 15°.
+fn snap_angle(from: Pos2, to: Pos2) -> Pos2 {
+    let v = to - from;
+    let step = std::f32::consts::PI / 12.0;
+    let a = (v.y.atan2(v.x) / step).round() * step;
+    from + egui::vec2(a.cos(), a.sin()) * v.length()
 }
 
 /// The rectangle a creation drag describes. It always keeps the press point as
@@ -220,6 +244,20 @@ impl GlideDeckApp {
         }
 
         self.handle_input(ui, &response, rect, &mut actions);
+        // Right-click: the menu for what is under the pointer.
+        if self.text_edit.is_none() {
+            if response.secondary_clicked()
+                && let Some(p) = response.interact_pointer_pos()
+            {
+                match self.hit_at(rect, p) {
+                    Some(id) if !self.selection.contains(&id) => self.selection = self.doc.with_groups(&[id]),
+                    Some(_) => {}
+                    None => self.selection.clear(),
+                }
+                self.tool = Tool::Select;
+            }
+            response.context_menu(|ui| crate::edit_tools::context_menu(self, ui, &mut actions));
+        }
         let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1) as f64;
         if self.nav.tick(&mut self.camera, dt, viewport) {
             ui.ctx().request_repaint();
@@ -324,7 +362,7 @@ impl GlideDeckApp {
             let primary = response.dragged_by(PointerButton::Primary);
             self.drag = if response.dragged_by(PointerButton::Middle) || space || self.tool == Tool::Hand {
                 Drag::Pan
-            } else if primary && matches!(self.tool, Tool::Frame | Tool::Rect | Tool::Ellipse | Tool::Text) {
+            } else if primary && self.tool.creates() {
                 Drag::Create { start, tool: self.tool }
             } else if primary && self.tool == Tool::Select && let Some(handle) = self.handle_at(rect, start) {
                 handle
@@ -336,6 +374,7 @@ impl GlideDeckApp {
                                 self.selection.clear();
                             }
                             self.selection.push(id);
+                            self.select_whole_groups();
                         }
                         Drag::Move(self.begin_move(rect))
                     }
@@ -378,6 +417,36 @@ impl GlideDeckApp {
                         self.update_stretch(world);
                     }
                 }
+                Drag::LineEnd { id, fixed, start } => {
+                    if let Some(p) = pointer.or(ctx.pointer_latest_pos()) {
+                        let (id, fixed, start) = (id.clone(), *fixed, *start);
+                        let mut p = p;
+                        if modifiers.shift {
+                            let f = self.camera.world_to_screen(fixed, viewport);
+                            p = snap_angle(rect.min + egui::vec2(f.x as f32, f.y as f32), p);
+                        }
+                        let world = self.camera.screen_to_world(Self::to_local(rect, p), viewport);
+                        let (a, b) = if start { (world, fixed) } else { (fixed, world) };
+                        self.set_line(&id, a, b);
+                        // The dragged end lets go of its object.
+                        if let Some(ElementKind::Line(l)) = self.doc.get_mut(&id).map(|e| &mut e.kind) {
+                            *if start { &mut l.from } else { &mut l.to } = None;
+                        }
+                    }
+                }
+                Drag::ResizeMany { anchor, diag, items, .. } => {
+                    if let Some(p) = pointer.or(ctx.pointer_latest_pos()) {
+                        let world = self.camera.screen_to_world(Self::to_local(rect, p), viewport);
+                        let t = ((world - *anchor).dot(*diag) / diag.length_squared().max(1e-300)).max(0.02);
+                        let (anchor, items) = (*anchor, items.clone());
+                        for (id, pos, scale) in items {
+                            if let Some(el) = self.doc.get_mut(&id) {
+                                el.transform.scale = scale * t;
+                                el.transform.set_position(anchor + (pos - anchor) * t);
+                            }
+                        }
+                    }
+                }
                 Drag::Rotate { id, center, start_angle, start_rotation } => {
                     if let Some(p) = pointer.or(ctx.pointer_latest_pos()) {
                         let v = p - *center;
@@ -401,6 +470,18 @@ impl GlideDeckApp {
             match (self.drag.clone(), end) {
                 (Drag::Marquee { start, additive }, Some(end)) => {
                     self.marquee_select(rect, egui::Rect::from_two_pos(start, end), additive);
+                }
+                (Drag::Create { start, tool: tool @ (Tool::Line | Tool::Arrow) }, Some(end)) => {
+                    self.create_line(tool, rect, start, end, modifiers.shift);
+                }
+                (Drag::LineEnd { id, start, .. }, Some(end)) => {
+                    // Dropped on an object: the end stays attached to it.
+                    let world = self.camera.screen_to_world(Self::to_local(rect, end), viewport);
+                    let target = self.attach_target(world, &id);
+                    if let Some(ElementKind::Line(l)) = self.doc.get_mut(&id).map(|e| &mut e.kind) {
+                        let other = if start { l.to.clone() } else { l.from.clone() };
+                        *if start { &mut l.from } else { &mut l.to } = target.filter(|t| Some(t) != other.as_ref());
+                    }
                 }
                 (Drag::Create { start, tool }, Some(end)) => {
                     let alt = modifiers.alt;
@@ -430,22 +511,25 @@ impl GlideDeckApp {
             match self.tool {
                 Tool::Select => match self.hit_at(rect, p) {
                     Some(id) if multi => {
-                        if let Some(i) = self.selection.iter().position(|s| *s == id) {
-                            self.selection.remove(i);
+                        // A grouped object brings its whole group in or out.
+                        let members = self.doc.with_groups(std::slice::from_ref(&id));
+                        if self.selection.contains(&id) {
+                            self.selection.retain(|s| !members.contains(s));
                         } else {
-                            self.selection.push(id);
+                            self.selection.extend(members.into_iter().filter(|m| !self.selection.contains(m)).collect::<Vec<_>>());
                         }
                     }
                     Some(id) => {
                         if let Some(step) = self.steps_of(&id).first() {
                             self.current_step = Some(*step);
                         }
-                        self.selection = vec![id];
+                        self.selection = self.doc.with_groups(&[id]);
                     }
                     None if !multi => self.selection.clear(),
                     None => {}
                 },
                 Tool::Hand => {}
+                tool @ (Tool::Line | Tool::Arrow) => self.create_line(tool, rect, p - egui::vec2(100.0, 0.0), p + egui::vec2(100.0, 0.0), false),
                 tool => self.create(tool, rect, None, p, modifiers.alt),
             }
         }
@@ -479,19 +563,21 @@ impl GlideDeckApp {
             _ => None,
         };
         let handle_cursor = match &handle_hover {
-            Some(Drag::Resize { cursor, .. } | Drag::Stretch { cursor, .. }) => Some(*cursor),
+            Some(Drag::Resize { cursor, .. } | Drag::Stretch { cursor, .. } | Drag::ResizeMany { cursor, .. }) => Some(*cursor),
+            Some(Drag::LineEnd { .. }) => Some(CursorIcon::Crosshair),
             _ => None,
         };
         if response.hovered() || self.drag != Drag::None {
             let icon = match (&self.drag, self.tool) {
-                (Drag::Resize { cursor, .. } | Drag::Stretch { cursor, .. }, _) => *cursor,
+                (Drag::Resize { cursor, .. } | Drag::Stretch { cursor, .. } | Drag::ResizeMany { cursor, .. }, _) => *cursor,
+                (Drag::LineEnd { .. }, _) => CursorIcon::Crosshair,
                 (Drag::Rotate { .. }, _) => CursorIcon::Grabbing,
                 _ if handle_cursor.is_some() => handle_cursor.unwrap_or_default(),
                 _ if matches!(handle_hover, Some(Drag::Rotate { .. })) => CursorIcon::Grab,
                 (Drag::Pan, _) => CursorIcon::Grabbing,
                 (Drag::Move(_), _) => CursorIcon::Grabbing,
                 _ if space || self.tool == Tool::Hand => CursorIcon::Grab,
-                (_, Tool::Rect | Tool::Ellipse | Tool::Frame) => CursorIcon::Crosshair,
+                (_, Tool::Rect | Tool::Ellipse | Tool::Frame | Tool::Line | Tool::Arrow) => CursorIcon::Crosshair,
                 (_, Tool::Text) => CursorIcon::Text,
                 _ if self.hovered.is_some() => CursorIcon::PointingHand,
                 _ => CursorIcon::Default,
@@ -507,7 +593,8 @@ impl GlideDeckApp {
             return None;
         }
         let el = self.doc.get(&self.selection[0])?.clone();
-        if el.locked || el.hidden {
+        // A line has a handle on each end instead of a box.
+        if el.locked || el.hidden || matches!(el.kind, ElementKind::Line(_)) {
             return None;
         }
         let size = self.renderer.local_size(&el);
@@ -544,6 +631,13 @@ impl GlideDeckApp {
 
     /// A resize, stretch or rotate drag if `p` is on a handle of the selected element.
     fn handle_at(&mut self, rect: egui::Rect, p: Pos2) -> Option<Drag> {
+        if self.selection.len() > 1 {
+            return self.multi_handle_at(rect, p);
+        }
+        if let Some((id, world, screen)) = self.line_ends(rect) {
+            let i = screen.iter().position(|s| s.distance(p) <= HANDLE_REACH + 2.0)?;
+            return Some(Drag::LineEnd { id, fixed: world[1 - i], start: i == 0 });
+        }
         let h = self.handle_points(rect)?;
         let el = self.doc.get(&h.id)?.clone();
         let center = egui::pos2((h.corners[0].x + h.corners[2].x) / 2.0, (h.corners[0].y + h.corners[2].y) / 2.0);
@@ -573,6 +667,113 @@ impl GlideDeckApp {
         let anchor = if matches!(el.kind, ElementKind::Text(_)) { world[side.opposite().corners().0.min(side.opposite().corners().1)] } else { there };
         let horizontal = matches!(side, Side::Left | Side::Right);
         Some(Drag::Stretch { id: h.id, anchor, dir, down, scale: el.transform.scale.abs().max(1e-300), horizontal, cursor })
+    }
+
+    /// The two ends of the single selected line: its id, the ends in the world and on screen.
+    fn line_ends(&mut self, rect: egui::Rect) -> Option<(String, [DVec2; 2], [Pos2; 2])> {
+        if self.selection.len() != 1 || self.text_edit.is_some() {
+            return None;
+        }
+        let el = self.doc.get(&self.selection[0])?;
+        let ElementKind::Line(l) = &el.kind else { return None };
+        if el.locked || el.hidden {
+            return None;
+        }
+        let half = DVec2::from_angle(el.transform.rotation.to_radians()) * l.length * el.transform.scale.abs() * 0.5;
+        let world = [el.transform.position() - half, el.transform.position() + half];
+        let vp = self.viewport();
+        let screen = world.map(|w| {
+            let s = self.camera.world_to_screen(w, vp);
+            rect.min + egui::vec2(s.x as f32, s.y as f32)
+        });
+        Some((el.id.clone(), world, screen))
+    }
+
+    /// Puts a line between two world points.
+    fn set_line(&mut self, id: &str, a: DVec2, b: DVec2) {
+        let Some(el) = self.doc.get_mut(id) else { return };
+        let scale = el.transform.scale.abs().max(1e-300);
+        let d = b - a;
+        if d.length() < 1e-12 {
+            return;
+        }
+        if let ElementKind::Line(l) = &mut el.kind {
+            l.length = d.length() / scale;
+        }
+        el.transform.rotation = d.y.atan2(d.x).to_degrees();
+        el.transform.set_position((a + b) * 0.5);
+    }
+
+    /// The object a line end at `world` would attach to.
+    fn attach_target(&mut self, world: DVec2, not: &str) -> Option<String> {
+        let text = &mut self.renderer.text;
+        self.doc
+            .elements
+            .iter()
+            .rev()
+            .filter(|e| !e.hidden && e.id != not && !e.kind.is_frame() && !matches!(e.kind, ElementKind::Line(_)))
+            .find(|e| e.hit_test(world, glide_render::local_size(text, &e.kind), 0.0))
+            .map(|e| e.id.clone())
+    }
+
+    /// Draws a line or an arrow between two screen points. Ends that land on
+    /// an object stay attached to it.
+    fn create_line(&mut self, tool: Tool, canvas: egui::Rect, start: Pos2, mut end: Pos2, snap: bool) {
+        if start.distance(end) < MIN_DRAW {
+            end = start + egui::vec2(200.0, 0.0);
+        }
+        if snap {
+            end = snap_angle(start, end);
+        }
+        let vp = self.viewport();
+        let a = self.camera.screen_to_world(Self::to_local(canvas, start), vp);
+        let b = self.camera.screen_to_world(Self::to_local(canvas, end), vp);
+        let mut line = LineShape::new(start.distance(end) as f64, self.theme().text, 4.0);
+        if tool == Tool::Arrow {
+            line.end = LineEnd::Arrow;
+        }
+        line.from = self.attach_target(a, "");
+        line.to = self.attach_target(b, "");
+        if line.from == line.to {
+            (line.from, line.to) = (None, None);
+        }
+        let d = b - a;
+        let mid = (a + b) * 0.5;
+        let el = Element::new(ElementKind::Line(line)).with_transform(Transform {
+            x: mid.x,
+            y: mid.y,
+            scale: 1.0 / self.camera.zoom,
+            rotation: d.y.atan2(d.x).to_degrees(),
+        });
+        let id = self.doc.add(el);
+        self.selection = vec![id];
+        self.tool = Tool::Select;
+    }
+
+    /// The screen box around a selection of several objects (canvas-local).
+    fn multi_box(&mut self) -> Option<Aabb> {
+        if self.selection.len() < 2 || self.text_edit.is_some() {
+            return None;
+        }
+        let els: Vec<Element> = self.selection.iter().filter_map(|id| self.doc.get(id)).filter(|e| !e.hidden).cloned().collect();
+        let b = els.iter().fold(Aabb::EMPTY, |b, e| b.union(self.screen_box(e)));
+        (!b.is_empty()).then_some(b)
+    }
+
+    /// A resize drag if `p` is on a corner of the selection's box.
+    fn multi_handle_at(&mut self, rect: egui::Rect, p: Pos2) -> Option<Drag> {
+        let b = self.multi_box()?;
+        let corners = [b.min, DVec2::new(b.max.x, b.min.y), b.max, DVec2::new(b.min.x, b.max.y)];
+        let local = Self::to_local(rect, p);
+        let i = corners.iter().position(|c| (*c - local).length() <= HANDLE_REACH as f64)?;
+        let vp = self.viewport();
+        let anchor = self.camera.screen_to_world(corners[(i + 2) % 4], vp);
+        let diag = self.camera.screen_to_world(corners[i], vp) - anchor;
+        let ids = self.with_frame_contents(&self.selection.clone());
+        let items: Vec<(String, DVec2, f64)> =
+            ids.iter().filter_map(|id| self.doc.get(id)).filter(|e| !e.locked).map(|e| (e.id.clone(), e.transform.position(), e.transform.scale)).collect();
+        let cursor = if i % 2 == 0 { CursorIcon::ResizeNwSe } else { CursorIcon::ResizeNeSw };
+        (!items.is_empty() && diag.length_squared() > 0.0).then_some(Drag::ResizeMany { anchor, diag, items, cursor })
     }
 
     /// Applies a side-handle drag with the pointer at `world`.
@@ -697,6 +898,7 @@ impl GlideDeckApp {
                 self.selection.push(el.id.clone());
             }
         }
+        self.select_whole_groups();
     }
 
     /// Creates an object with a creation tool, either from a drawn screen
@@ -760,7 +962,7 @@ impl GlideDeckApp {
                 }
                 ElementKind::Text(t)
             }
-            Tool::Select | Tool::Hand => return,
+            Tool::Select | Tool::Hand | Tool::Line | Tool::Arrow => return,
         };
         let is_text = matches!(kind, ElementKind::Text(_));
         let is_frame = kind.is_frame();
@@ -835,6 +1037,10 @@ impl GlideDeckApp {
             let size = self.renderer.local_size(el);
             let pts = outline(el, size);
             let color = if el.locked { Color32::GRAY } else { p.accent };
+            // A single line shows its two end handles instead.
+            if self.selection.len() == 1 && matches!(el.kind, ElementKind::Line(_)) && !el.locked {
+                continue;
+            }
             if editing.as_deref() == Some(id.as_str()) {
                 let mut closed = pts.to_vec();
                 closed.push(pts[0]);
@@ -863,6 +1069,32 @@ impl GlideDeckApp {
             painter.line_segment([top_mid, h.knob], egui::Stroke::new(1.2, p.accent));
             painter.circle(h.knob, 5.5, Color32::WHITE, egui::Stroke::new(1.5, p.accent));
         }
+        if let Some((_, _, ends)) = self.line_ends(rect) {
+            painter.line_segment(ends, egui::Stroke::new(1.0, p.accent.gamma_multiply(0.6)));
+            for e in ends {
+                painter.circle(e, 5.5, Color32::WHITE, egui::Stroke::new(1.5, p.accent));
+            }
+        }
+        if let Some(b) = self.multi_box() {
+            let r = egui::Rect::from_min_max(rect.min + egui::vec2(b.min.x as f32, b.min.y as f32), rect.min + egui::vec2(b.max.x as f32, b.max.y as f32));
+            painter.rect_stroke(r, 0, egui::Stroke::new(1.0, p.accent.gamma_multiply(0.7)), StrokeKind::Outside);
+            for c in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
+                painter.rect(egui::Rect::from_center_size(c, egui::vec2(9.0, 9.0)), 2, Color32::WHITE, egui::Stroke::new(1.5, p.accent), StrokeKind::Middle);
+            }
+        }
+        // The object a line end would attach to.
+        let attaching = match (&self.drag, pointer) {
+            (Drag::LineEnd { id, .. }, Some(at)) => Some((id.clone(), at)),
+            (Drag::Create { tool: Tool::Line | Tool::Arrow, .. }, Some(at)) => Some((String::new(), at)),
+            _ => None,
+        };
+        if let Some((not, at)) = attaching {
+            let world = cam.screen_to_world(Self::to_local(rect, at), viewport);
+            if let Some(el) = self.attach_target(world, &not).and_then(|id| self.doc.get(&id)) {
+                let size = self.renderer.local_size(el);
+                painter.add(Shape::closed_line(outline(el, size).to_vec(), egui::Stroke::new(2.5, p.accent)));
+            }
+        }
         self.paint_text_edit(painter, rect);
         self.paint_video_controls(painter, rect, pointer);
 
@@ -882,6 +1114,17 @@ impl GlideDeckApp {
             (Drag::Marquee { start, .. }, Some(end)) => {
                 let r = egui::Rect::from_two_pos(*start, end);
                 painter.rect(r, 2, p.accent.gamma_multiply(0.08), egui::Stroke::new(1.0, p.accent), StrokeKind::Inside);
+            }
+            (Drag::Create { start, tool: tool @ (Tool::Line | Tool::Arrow) }, Some(end)) => {
+                let end = if painter.ctx().input(|i| i.modifiers.shift) { snap_angle(*start, end) } else { end };
+                painter.line_segment([*start, end], egui::Stroke::new(2.5, p.accent));
+                if *tool == Tool::Arrow {
+                    let back = (*start - end).normalized() * 12.0;
+                    for side in [0.45_f32, -0.45] {
+                        let (s, c) = side.sin_cos();
+                        painter.line_segment([end, end + egui::vec2(back.x * c - back.y * s, back.x * s + back.y * c)], egui::Stroke::new(2.5, p.accent));
+                    }
+                }
             }
             (Drag::Create { start, tool }, Some(end)) => {
                 let r = drawn_rect(*start, end, *tool, painter.ctx().input(|i| i.modifiers.alt));
@@ -915,14 +1158,31 @@ impl GlideDeckApp {
     fn paint_video_controls(&mut self, painter: &egui::Painter, rect: egui::Rect, pointer: Option<Pos2>) {
         self.video_buttons.clear();
         let vp = self.viewport();
-        let videos: Vec<Element> = self.doc.elements.iter().filter(|e| !e.hidden && matches!(e.kind, ElementKind::Video(_))).cloned().collect();
+        let videos: Vec<Element> = self.doc.elements.iter().filter(|e| !e.hidden && matches!(e.kind, ElementKind::Video(_) | ElementKind::Audio(_))).cloned().collect();
         for el in videos {
-            let ElementKind::Video(m) = &el.kind else { continue };
+            let (ElementKind::Video(m) | ElementKind::Audio(m)) = &el.kind else { continue };
             let corners = el.world_corners(DVec2::new(m.width, m.height)).map(|c| {
                 let s = self.camera.world_to_screen(c, vp);
                 rect.min + egui::vec2(s.x as f32, s.y as f32)
             });
             let bounds = egui::Rect::from_points(&corners);
+            // A sound clip: a small play button on the corner of its tile.
+            if matches!(el.kind, ElementKind::Audio(_)) {
+                if !rect.intersects(bounds) || bounds.width().min(bounds.height()) < 26.0 {
+                    continue;
+                }
+                let playing = matches!(self.renderer.video_status(m.source()), glide_render::VideoStatus::Ready { playing: true, .. });
+                let hovered = pointer.is_some_and(|p| bounds.contains(p));
+                if hovered || playing || self.selection.contains(&el.id) {
+                    let button = egui::Rect::from_center_size(bounds.right_bottom() - egui::vec2(11.0, 11.0), egui::vec2(24.0, 24.0));
+                    let over = pointer.is_some_and(|p| button.contains(p));
+                    painter.circle_filled(button.center(), 12.0, Color32::from_black_alpha(if over { 220 } else { 170 }));
+                    let glyph = if playing { icon::PAUSE } else { icon::PLAY };
+                    painter.text(button.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(12.0, egui::FontFamily::Name("phosphor-fill".into())), Color32::WHITE);
+                    self.video_buttons.push((button, el.id.clone()));
+                }
+                continue;
+            }
             if !rect.intersects(bounds) || bounds.width().min(bounds.height()) < 60.0 {
                 continue;
             }
@@ -1025,6 +1285,8 @@ impl GlideDeckApp {
             }),
             Tool::Rect | Tool::Ellipse => Some("Drag to draw · click for default size"),
             Tool::Text => Some("Click to add text · drag to set a wrap width"),
+            Tool::Line => Some("Drag to draw a line · start or end on an object to connect it · Shift for 15° steps"),
+            Tool::Arrow => Some("Drag to draw an arrow · start or end on an object to connect it · Shift for 15° steps"),
             Tool::Hand => Some("Drag to pan"),
             Tool::Select => None,
         };

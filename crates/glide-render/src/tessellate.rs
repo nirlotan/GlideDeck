@@ -12,7 +12,7 @@ use lyon::tessellation::{
 };
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use glide_core::{Color, ElementKind, Gradient, Media, Stroke, TextAlign, TextBlock};
+use glide_core::{Color, ElementKind, Gradient, LineEnd, LineShape, Media, Stroke, TextAlign, TextBlock};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -75,10 +75,18 @@ pub fn geometry_hash(kind: &ElementKind) -> u64 {
             f(i.size, &mut h);
             i.color.hash(&mut h);
         }
-        ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) => {
+        ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) | ElementKind::Audio(m) => {
             m.path.hash(&mut h);
             f(m.width, &mut h);
             f(m.height, &mut h);
+        }
+        ElementKind::Line(l) => {
+            f(l.length, &mut h);
+            f(l.width, &mut h);
+            l.color.hash(&mut h);
+            l.start.hash(&mut h);
+            l.end.hash(&mut h);
+            l.dashed.hash(&mut h);
         }
     }
     h.finish()
@@ -180,6 +188,66 @@ pub fn path_to_svg(path: &Path, decimals: usize) -> String {
     out
 }
 
+/// The filled outline of a line or arrow, in its local space: along the x
+/// axis, centred on the origin. Every backend fills this one path, so the
+/// editor, the show, the web page and PowerPoint draw the same arrow.
+pub fn line_outline(l: &LineShape) -> Vec<PathCmd> {
+    let mut out = Vec::new();
+    let half = (l.length * 0.5) as f32;
+    let t = (l.width * 0.5).max(0.0) as f32;
+    let (head_len, head_h) = l.head();
+    let (head_len, head_h) = ((head_len as f32).min(half.max(0.0)), head_h as f32 * 0.5);
+    let dot_r = l.width as f32 * 1.5;
+    // Where the shaft stops at each end.
+    let inset = |e: LineEnd| match e {
+        LineEnd::Arrow => head_len * 0.9,
+        _ => 0.0,
+    };
+    let (x0, x1) = (-half + inset(l.start), half - inset(l.end));
+    let mut bar = |a: f32, b: f32| {
+        if b > a {
+            out.extend([PathCmd::Move([a, -t]), PathCmd::Line([b, -t]), PathCmd::Line([b, t]), PathCmd::Line([a, t]), PathCmd::Close]);
+        }
+    };
+    if l.dashed {
+        let (dash, gap) = (t * 2.0 * 3.0, t * 2.0 * 2.0);
+        let mut x = x0;
+        while x < x1 && dash > 0.0 {
+            bar(x, (x + dash).min(x1));
+            x += dash + gap;
+        }
+    } else {
+        bar(x0, x1);
+    }
+    for (end, tip, dir) in [(l.start, -half, 1.0f32), (l.end, half, -1.0f32)] {
+        match end {
+            LineEnd::None => {}
+            LineEnd::Arrow => {
+                let base = tip + dir * head_len;
+                // Wound the same way as the shaft, so the two never cancel out.
+                if dir < 0.0 {
+                    out.extend([PathCmd::Move([base, -head_h]), PathCmd::Line([tip, 0.0]), PathCmd::Line([base, head_h]), PathCmd::Close]);
+                } else {
+                    out.extend([PathCmd::Move([tip, 0.0]), PathCmd::Line([base, -head_h]), PathCmd::Line([base, head_h]), PathCmd::Close]);
+                }
+            }
+            LineEnd::Dot => {
+                // A circle as four cubic arcs, clockwise like the shaft.
+                let (cx, r, k) = (tip + dir * dot_r, dot_r, dot_r * 0.5523);
+                out.extend([
+                    PathCmd::Move([cx - r, 0.0]),
+                    PathCmd::Cubic([cx - r, -k], [cx - k, -r], [cx, -r]),
+                    PathCmd::Cubic([cx + k, -r], [cx + r, -k], [cx + r, 0.0]),
+                    PathCmd::Cubic([cx + r, k], [cx + k, r], [cx, r]),
+                    PathCmd::Cubic([cx - k, r], [cx - r, k], [cx - r, 0.0]),
+                    PathCmd::Close,
+                ]);
+            }
+        }
+    }
+    out
+}
+
 /// Converts path commands into a lyon path.
 pub fn commands_to_path(cmds: &[PathCmd]) -> Path {
     let mut b = Path::builder();
@@ -264,8 +332,27 @@ pub fn tessellate(text: &mut TextEngine, kind: &ElementKind, tolerance: f32) -> 
         ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) => {
             media_placeholder(&mut mesh, text, kind.type_name(), m, tolerance);
         }
+        ElementKind::Line(l) => fill(&mut mesh, &commands_to_path(&line_outline(l)), l.color, tolerance, FillRule::NonZero),
+        ElementKind::Audio(m) => {
+            let (tile, glyph) = audio_tile(text, m);
+            fill(&mut mesh, &rect_path(m.width, m.height, m.width.min(m.height) * 0.22), AUDIO_TILE, tolerance, FillRule::NonZero);
+            let _ = tile;
+            if let Some(cmds) = glyph {
+                fill(&mut mesh, &commands_to_path(&cmds), AUDIO_GLYPH, tolerance, FillRule::NonZero);
+            }
+        }
     }
     mesh
+}
+
+/// Colors of a sound clip's tile and its speaker glyph.
+pub const AUDIO_TILE: Color = Color::rgba(0x1c, 0x1f, 0x26, 0xe6);
+pub const AUDIO_GLYPH: Color = Color::rgb(0xff, 0xd2, 0x3f);
+
+/// A sound clip's tile corner radius and its speaker glyph, in local space.
+pub fn audio_tile(text: &mut TextEngine, m: &Media) -> (f64, Option<Vec<PathCmd>>) {
+    let side = m.width.min(m.height);
+    (side * 0.22, text.icon_outline("speaker-high", glide_core::IconStyle::Fill, (side * 0.56) as f32))
 }
 
 /// Shown while an image decodes, when a file is missing, and for media kinds

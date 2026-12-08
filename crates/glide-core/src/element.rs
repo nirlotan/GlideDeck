@@ -111,6 +111,71 @@ pub struct EllipseShape {
     pub stroke: Option<Stroke>,
 }
 
+/// What sits at one end of a line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineEnd {
+    #[default]
+    None,
+    Arrow,
+    Dot,
+}
+
+impl LineEnd {
+    pub const ALL: [LineEnd; 3] = [LineEnd::None, LineEnd::Arrow, LineEnd::Dot];
+    pub fn label(self) -> &'static str {
+        match self {
+            LineEnd::None => "Plain",
+            LineEnd::Arrow => "Arrow",
+            LineEnd::Dot => "Dot",
+        }
+    }
+    pub fn is_none(&self) -> bool {
+        *self == LineEnd::None
+    }
+}
+
+/// A straight line or arrow. It lies along the local x axis, centred on the
+/// origin; the element's rotation gives it its direction.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LineShape {
+    pub length: f64,
+    pub color: Color,
+    /// Thickness in local units.
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "LineEnd::is_none")]
+    pub start: LineEnd,
+    #[serde(default, skip_serializing_if = "LineEnd::is_none")]
+    pub end: LineEnd,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dashed: bool,
+    /// A connector: the object each end is attached to. The line follows them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+impl LineShape {
+    pub fn new(length: f64, color: Color, width: f64) -> Self {
+        LineShape { length, color, width, start: LineEnd::None, end: LineEnd::None, dashed: false, from: None, to: None }
+    }
+
+    /// Length of an arrowhead along the line, and its full height across it.
+    pub fn head(&self) -> (f64, f64) {
+        (self.width * 4.0, self.width * 4.0)
+    }
+
+    /// Height of the local box: the thickness, or the heads when there are any.
+    pub fn box_height(&self) -> f64 {
+        match (self.start, self.end) {
+            (LineEnd::None, LineEnd::None) => self.width,
+            (a, b) if a == LineEnd::Arrow || b == LineEnd::Arrow => self.head().1,
+            _ => self.width * 3.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TextAlign {
@@ -522,12 +587,15 @@ pub struct Icon {
 pub enum ElementKind {
     Rect(RectShape),
     Ellipse(EllipseShape),
+    Line(LineShape),
     Text(TextBlock),
     Frame(Frame),
     Icon(Icon),
     Image(Media),
     Svg(Media),
     Video(Media),
+    /// A sound clip, shown as a small speaker tile.
+    Audio(Media),
 }
 
 impl ElementKind {
@@ -538,7 +606,7 @@ impl ElementKind {
     /// The media file this element references, if any (relative to the document).
     pub fn media_path(&self) -> Option<&str> {
         match self {
-            ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) => Some(&m.path),
+            ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) | ElementKind::Audio(m) => Some(&m.path),
             _ => None,
         }
     }
@@ -547,6 +615,8 @@ impl ElementKind {
         match self {
             ElementKind::Rect(_) => "rect",
             ElementKind::Ellipse(_) => "ellipse",
+            ElementKind::Line(_) => "line",
+            ElementKind::Audio(_) => "audio",
             ElementKind::Text(_) => "text",
             ElementKind::Frame(_) => "frame",
             ElementKind::Icon(_) => "icon",
@@ -563,9 +633,10 @@ impl ElementKind {
             ElementKind::Ellipse(e) => Some(DVec2::new(e.width, e.height)),
             ElementKind::Frame(f) => Some(DVec2::new(f.width, f.height)),
             ElementKind::Icon(i) => Some(DVec2::splat(i.size)),
-            ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) => {
+            ElementKind::Image(m) | ElementKind::Svg(m) | ElementKind::Video(m) | ElementKind::Audio(m) => {
                 Some(DVec2::new(m.width, m.height))
             }
+            ElementKind::Line(l) => Some(DVec2::new(l.length, l.box_height())),
             ElementKind::Text(_) => None,
         }
     }
@@ -597,6 +668,12 @@ pub struct Element {
     /// and move faster.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub parallax: f64,
+    /// Objects that share a group id are selected, moved and resized as one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Where a click in the show goes: a web address, or `#3` for slide 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     pub kind: ElementKind,
 }
 
@@ -611,6 +688,8 @@ impl Element {
             hidden: false,
             shadow: None,
             parallax: 0.0,
+            group: None,
+            link: None,
             kind,
         }
     }

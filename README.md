@@ -76,7 +76,8 @@ Dark or light, the layout is the same.
 | **Mac with Apple Silicon or Intel** | **[⬇ GlideDeck.dmg](https://github.com/nirlotan/GlideDeck/releases/latest/download/GlideDeck.dmg)** (always the latest version) | Open the file and drag GlideDeck into **Applications**. The app is signed and notarized by Apple. |
 | Other versions | [All releases](https://github.com/nirlotan/GlideDeck/releases) | Every version, with release notes and SHA-256 checksums. |
 
-- **Already installed?** Choose **File → Check for updates…**, then **Update** and **Restart GlideDeck**.
+- **Already installed?** Choose **Help → Check for updates…** (on a Mac, **GlideDeck → Check for Updates…**),
+  then **Update** and **Restart GlideDeck**.
   GlideDeck downloads the new version, checks it, installs it and opens again. On Windows you
   approve one permission prompt.
 - **Code signing policy:** Windows installers are signed with a free certificate from
@@ -103,6 +104,8 @@ Dark or light, the layout is the same.
   exactly as GlideDeck does: every camera move, animation, parallax layer and effect.
 - **Bring slides to life.** Make text and pictures appear, take the spotlight and leave, with
   a click or automatically. **Auto-animate** does a whole slide at once.
+- **Draw the diagram, not just the slide.** Lines, arrows and connectors that stay attached
+  when you move things, groups, tables, and charts you edit as numbers.
 - **Find anything in two keystrokes.** **Ctrl/⌘+K** opens the command search: type a few
   letters to run a command or jump to a slide by its text.
 - **Start in style.** New decks open in **Darkroom**, the house look: flat graphite, bold type
@@ -252,22 +255,40 @@ anyone can open in a browser. Nothing needs to be installed.
 - **Fonts:** pick any font installed on your computer, previewed in its own face, for one text
   box or for the whole theme (**Design tab → Fonts**, with nothing selected). **Add font file…** copies a `.ttf` or
   `.otf` into the presentation, so it looks right on any computer.
+- **Lines, arrows and connectors:** press `L` or `A` and drag. An end dropped on an object
+  stays attached to it and follows it around. Arrowheads, dots, dashes, thickness and colour
+  are on the Design tab; hold Shift to draw at 15° steps.
+- **Tables and charts:** **Insert → Table…** or **Chart…** (column, bar or line). They are
+  groups of ordinary boxes and text in your theme's colours; **Edit table…** / **Edit chart
+  data…** on the Design tab redraws them from the data.
+- **Groups:** **Edit → Group** (Ctrl/⌘+G) keeps objects together; double-click reaches one
+  member. Ungroup is Ctrl/⌘+Shift+G.
+- **Links:** give any object or text box a web address, an e-mail address or a slide number
+  (**Edit → Add link…**). Links work in the show and the web page export; web addresses carry over to PowerPoint.
+- **Find and replace** (Ctrl/⌘+F) searches slide text and speaker notes. **Check spelling** (F7)
+  uses your computer's own dictionaries on macOS and Windows, one per language in the deck.
+- **Copy style / Paste style** (Ctrl/⌘+Alt/⌥+C and V) carries colours, outline, shadow and
+  text formatting from one object to others.
+- **Slide numbers and a footer** for every slide: Design tab, with nothing selected.
+- **Right-click** an object or the empty canvas for what you can do there.
 - **Pictures:** insert them, drag and drop, or paste screenshots and images from other apps.
 - **SVG graphics:** shown as true vectors.
 - **Video:** with sound, autoplay, loop and mute.
+- **Sound clips:** **Insert → Sound clip…** adds an MP3, WAV, M4A or similar. It plays when its
+  slide arrives, or on a click.
 - **Web video:** paste a YouTube, Vimeo or Loom link (or a link to a video file), or use
   **Video → Web video link…** on the tool rail. Its poster is saved with the presentation; the video streams when it
   plays. In PowerPoint it becomes the poster, linked to the video.
 
 ### Your work is safe
-- **AutoSave** (File → AutoSave, on by default) saves a presentation that has a file a moment
+- **AutoSave** (File → AutoSave or Preferences, on by default) saves a presentation that has a file a moment
   after each change. The top bar shows **Saved** next to the deck name.
 - **Crash recovery:** unsaved changes, even in a presentation you never saved, are kept in a
   recovery copy. If GlideDeck doesn't close normally, it offers them the next time it starts.
 
 ### Presenting
 - **Fullscreen show** with keyboard and clicker support. Press **B** or **W** to black or white
-  out the screen.
+  out the screen, and **L** for a laser pointer that follows the mouse.
 - **Presenter view:** the audience sees the show on the projector, and you see the live slide,
   the next slide, your notes, a timer and the clock.
   - On a single screen, presenter view shows everything in one window, so you can rehearse.
@@ -343,7 +364,7 @@ locked features. If it saves you time or helps a talk land, you can support its 
 - **Star the repo and share it.** It genuinely helps other people find GlideDeck.
 - **Report bugs and ideas** in [Issues](https://github.com/nirlotan/GlideDeck/issues).
 
-The **Support GlideDeck** button in the app (File → About GlideDeck) opens this section.
+The **Support GlideDeck** button in the app (Help → About GlideDeck; on a Mac, GlideDeck → About GlideDeck) opens this section.
 
 ## Privacy
 
@@ -592,9 +613,9 @@ Design decisions:
 
 ## Roadmap
 
-- Tables and charts from PowerPoint
-- Audio clips, video trimming, and video export of the path
-- Grouping, more shape types and connectors
+- Tables and charts imported from PowerPoint as editable tables and charts
+- Video trimming, and video export of the path
+- More shape types, elbow connectors and pie charts
 
 ## License
 
