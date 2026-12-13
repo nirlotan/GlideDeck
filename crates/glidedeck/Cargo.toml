@@ -37,10 +37,12 @@ clipboard-win = "5.4"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# The menu bar at the top of the screen, and the system spell checker.
+# The menu bar at the top of the screen, the system spell checker, and the
+# show's windows covering their display.
 muda = { version = "0.20", default-features = false }
 objc2 = "0.6"
 objc2-foundation = "0.3"
+raw-window-handle = "0.6"
 winit = { version = "0.30", default-features = false }
 
 [dev-dependencies]

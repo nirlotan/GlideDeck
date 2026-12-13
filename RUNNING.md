@@ -257,6 +257,8 @@ as the editor does.
 ### Presenting
 
 **Present** (F5 from the start, Shift+F5 from the current slide; on a Mac ⇧⌘Return and ⌘Return, and F5 works too) goes fullscreen.
+On a Mac the show covers the screen without opening a macOS Space of its own, so ending it
+(Esc) returns you to the editor on the same desktop, with the Dock and menu bar back.
 → / Space / PageDown / click advance; ← / PageUp / right-click go back; Home / End jump;
 **B** or **W** blacks or whites out the screen; Esc ends the show. The mouse wheel still
 zooms freely, and the next step returns to the path.
@@ -264,13 +266,14 @@ zooms freely, and the next step returns to the path.
 **Presenter view.** With a second display connected (a projector or TV), F5 shows the
 audience view fullscreen on that display. Your screen becomes the presenter console:
 
-- the live current slide, exactly as the audience sees it;
+- the live current slide, exactly as the audience sees it (click it to advance,
+  right-click to go back);
 - the next slide;
 - the slide's **speaker notes**, with A−/A+ to resize them. Notes support `# headings`,
   `- bullets`, `1. numbers` and `**bold**`;
 - an elapsed **timer** (pause and reset) and the clock;
 - Previous / Next, Black / White screen, **Swap displays** (if the show landed on the
-  wrong screen) and End show.
+  wrong screen: the show and the console trade places) and End show.
 
 Keys and clickers work in either window. **Alt+F5**, or **⌥Return** on a Mac (the caret next to Present → Presenter view), opens
 presenter view on a single display too, for rehearsing: the console runs the show in its
@@ -286,9 +289,13 @@ glidedeck present talk.glide.json --presenter-view
 
 Double-click a text box (or select it and press **Enter** / **F2**) to edit it directly on
 the canvas. Editing uses the same text engine that draws it, so Hebrew, Arabic and mixed
-right-to-left / left-to-right text, word motion (Ctrl/⌥+arrows), selection
-(Shift+arrows, drag, double-click a word), clipboard and IME input all behave as in a word
-processor, at any zoom or rotation. **Esc** or clicking outside finishes; an emptied text
+right-to-left / left-to-right text, selection (Shift+arrows, drag, double-click a word,
+triple-click a paragraph), clipboard and IME input all behave as in a word processor, at
+any zoom or rotation. The keys are your system's own: on a Mac ⌥+arrows move by word,
+⌘+arrows to the start or end of the line or text, ⌥⌫ / ⌘⌫ delete a word or to the line
+start, and Ctrl+A / E / K work as in other Mac apps; on Windows and Linux Ctrl+arrows move
+by word and Ctrl+Backspace / Delete delete one. With text selected, ← or → goes to its
+start or end, and ↑ / ↓ keep the column. **Esc** or clicking outside finishes; an emptied text
 box is removed. The multi-line field in Design tab → Text also edits text. It shows Hebrew and
 Arabic in reading order, right-aligned, with ←/→ moving across the screen, as do the
 speaker notes and presenter view. Arabic letters there aren't joined, so the canvas is

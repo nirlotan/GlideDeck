@@ -139,6 +139,7 @@ impl GlideDeckApp {
         let mut formats = Vec::new();
         let mut exit = false;
         let shift_held = ctx.input(|i| i.modifiers.shift);
+        let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         for ev in ctx.input(|i| i.events.clone()) {
             match ev {
                 Event::Text(s) if !s.chars().all(char::is_control) => actions.push(EditAction::Insert(s)),
@@ -148,38 +149,21 @@ impl GlideDeckApp {
                 // egui reports Ctrl/⌘+Shift+X as a cut; here it means strikethrough.
                 Event::Cut if shift_held => formats.push(TextFormat::Strike),
                 Event::Cut => actions.push(EditAction::Cut),
-                Event::Key { key, pressed: true, modifiers, .. } if modifiers.command => match key {
-                    Key::B => formats.push(TextFormat::Bold),
-                    Key::I => formats.push(TextFormat::Italic),
-                    Key::U => formats.push(TextFormat::Underline),
-                    Key::CloseBracket | Key::Period => formats.push(TextFormat::Bigger),
-                    Key::OpenBracket | Key::Comma => formats.push(TextFormat::Smaller),
-                    Key::Backslash => formats.push(TextFormat::Clear),
-                    Key::A => actions.push(EditAction::SelectAll),
-                    Key::ArrowLeft => actions.push(EditAction::Move { motion: TextMotion::PreviousWord, select: modifiers.shift }),
-                    Key::ArrowRight => actions.push(EditAction::Move { motion: TextMotion::NextWord, select: modifiers.shift }),
-                    Key::Home => actions.push(EditAction::Move { motion: TextMotion::BufferStart, select: modifiers.shift }),
-                    Key::End => actions.push(EditAction::Move { motion: TextMotion::BufferEnd, select: modifiers.shift }),
-                    Key::Backspace => actions.push(EditAction::Backspace),
-                    Key::Delete => actions.push(EditAction::Delete),
-                    _ => {}
-                },
+                Event::Key { key: Key::Escape, pressed: true, .. } => exit = true,
                 Event::Key { key, pressed: true, modifiers, .. } => {
-                    let select = modifiers.shift;
-                    let word = modifiers.alt;
-                    let mv = |motion| EditAction::Move { motion, select };
-                    match key {
-                        Key::Enter => actions.push(EditAction::Enter),
-                        Key::Backspace => actions.push(EditAction::Backspace),
-                        Key::Delete => actions.push(EditAction::Delete),
-                        Key::Escape => exit = true,
-                        Key::ArrowLeft => actions.push(mv(if word { TextMotion::PreviousWord } else { TextMotion::Left })),
-                        Key::ArrowRight => actions.push(mv(if word { TextMotion::NextWord } else { TextMotion::Right })),
-                        Key::ArrowUp => actions.push(mv(TextMotion::Up)),
-                        Key::ArrowDown => actions.push(mv(TextMotion::Down)),
-                        Key::Home => actions.push(mv(TextMotion::Home)),
-                        Key::End => actions.push(mv(TextMotion::End)),
-                        _ => {}
+                    let format = match key {
+                        _ if !modifiers.command => None,
+                        Key::B => Some(TextFormat::Bold),
+                        Key::I => Some(TextFormat::Italic),
+                        Key::U => Some(TextFormat::Underline),
+                        Key::CloseBracket | Key::Period => Some(TextFormat::Bigger),
+                        Key::OpenBracket | Key::Comma => Some(TextFormat::Smaller),
+                        Key::Backslash => Some(TextFormat::Clear),
+                        _ => None,
+                    };
+                    match format {
+                        Some(f) => formats.push(f),
+                        None => actions.extend(key_command(key, modifiers, mac)),
                     }
                 }
                 _ => {}
@@ -190,12 +174,13 @@ impl GlideDeckApp {
         let (camera, vp) = (self.camera, self.viewport());
         let inverse = el.transform.affine().inverse();
         let to_local = move |p: Pos2| inverse.transform_point2(camera.screen_to_world(dvec(p - rect.min), vp));
-        let (pressed, down, released, double, pos, shift) = ctx.input(|i| {
+        let (pressed, down, released, double, triple, pos, shift) = ctx.input(|i| {
             (
                 i.pointer.primary_pressed(),
                 i.pointer.primary_down(),
                 i.pointer.primary_released(),
                 i.pointer.button_double_clicked(egui::PointerButton::Primary),
+                i.pointer.button_triple_clicked(egui::PointerButton::Primary),
                 i.pointer.interact_pos(),
                 i.modifiers.shift,
             )
@@ -212,7 +197,9 @@ impl GlideDeckApp {
                 self.stop_text_edit();
                 return false;
             }
-            if double && inside {
+            if triple && inside {
+                actions.push(EditAction::TripleClick { at: to_local(p) });
+            } else if double && inside {
                 actions.push(EditAction::DoubleClick { at: to_local(p) });
             } else if pressed {
                 actions.push(EditAction::Click { at: to_local(p), extend: shift });
@@ -241,6 +228,70 @@ impl GlideDeckApp {
         true
     }
 
+}
+
+/// The editing command for a key press while editing text, the way the
+/// platform's own text fields do it. On macOS: ⌥ moves and deletes by word,
+/// ⌘ to the start or end of the line (⌘↑/⌘↓ of the whole text) and Control
+/// gives the Emacs keys (⌃A, ⌃E, ⌃K...). Elsewhere Ctrl moves and deletes by
+/// word, and Home/End go to the line's ends (with Ctrl, the text's).
+pub(crate) fn key_command(key: Key, m: egui::Modifiers, mac: bool) -> Option<EditAction> {
+    use TextMotion as M;
+    let mv = |motion| Some(EditAction::Move { motion, select: m.shift });
+    let delete_to = |motion| Some(EditAction::DeleteTo(motion));
+    if mac {
+        let cmd = m.mac_cmd || m.command;
+        if m.ctrl && !cmd && !m.alt {
+            return match key {
+                Key::A => mv(M::ParagraphStart),
+                Key::E => mv(M::ParagraphEnd),
+                Key::B => mv(M::Previous),
+                Key::F => mv(M::Next),
+                Key::P => mv(M::Up),
+                Key::N => mv(M::Down),
+                Key::H => Some(EditAction::Backspace),
+                Key::D => Some(EditAction::Delete),
+                Key::K => delete_to(M::ParagraphEnd),
+                _ => None,
+            };
+        }
+        return match key {
+            Key::ArrowLeft => mv(if cmd { M::Home } else if m.alt { M::LeftWord } else { M::Left }),
+            Key::ArrowRight => mv(if cmd { M::End } else if m.alt { M::RightWord } else { M::Right }),
+            Key::ArrowUp => mv(if cmd { M::BufferStart } else if m.alt { M::ParagraphStart } else { M::Up }),
+            Key::ArrowDown => mv(if cmd { M::BufferEnd } else if m.alt { M::ParagraphEnd } else { M::Down }),
+            Key::Home => mv(if cmd { M::BufferStart } else { M::Home }),
+            Key::End => mv(if cmd { M::BufferEnd } else { M::End }),
+            Key::Backspace if cmd => delete_to(M::Home),
+            Key::Backspace if m.alt => delete_to(M::PreviousWord),
+            Key::Backspace => Some(EditAction::Backspace),
+            Key::Delete if cmd => delete_to(M::End),
+            Key::Delete if m.alt => delete_to(M::NextWord),
+            Key::Delete => Some(EditAction::Delete),
+            Key::Enter if !cmd => Some(EditAction::Enter),
+            Key::A if cmd => Some(EditAction::SelectAll),
+            _ => None,
+        };
+    }
+    let word = m.ctrl || m.command;
+    match key {
+        Key::ArrowLeft => mv(if word { M::LeftWord } else { M::Left }),
+        Key::ArrowRight => mv(if word { M::RightWord } else { M::Right }),
+        Key::ArrowUp => mv(if word { M::ParagraphStart } else { M::Up }),
+        Key::ArrowDown => mv(if word { M::ParagraphEnd } else { M::Down }),
+        Key::Home => mv(if word { M::BufferStart } else { M::Home }),
+        Key::End => mv(if word { M::BufferEnd } else { M::End }),
+        Key::Backspace if word => delete_to(M::PreviousWord),
+        Key::Backspace => Some(EditAction::Backspace),
+        Key::Delete if word => delete_to(M::NextWord),
+        Key::Delete => Some(EditAction::Delete),
+        Key::Enter if !word => Some(EditAction::Enter),
+        Key::A if word => Some(EditAction::SelectAll),
+        _ => None,
+    }
+}
+
+impl GlideDeckApp {
     /// Draws the selection, caret and editing outline, and tells the OS where
     /// the caret is (for IME candidate windows).
     pub fn paint_text_edit(&mut self, painter: &egui::Painter, rect: egui::Rect) {
@@ -276,5 +327,56 @@ impl GlideDeckApp {
             });
         }
         painter.ctx().request_repaint_after(std::time::Duration::from_millis(120));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::Modifiers;
+    use glide_render::TextMotion as M;
+
+    fn mv(motion: M, select: bool) -> Option<EditAction> {
+        Some(EditAction::Move { motion, select })
+    }
+
+    #[test]
+    fn mac_keys_move_like_native_text_fields() {
+        let cmd = Modifiers::MAC_CMD | Modifiers::COMMAND;
+        let k = |key, m| key_command(key, m, true);
+        assert_eq!(k(Key::ArrowLeft, Modifiers::NONE), mv(M::Left, false));
+        assert_eq!(k(Key::ArrowLeft, Modifiers::ALT), mv(M::LeftWord, false));
+        assert_eq!(k(Key::ArrowRight, Modifiers::ALT | Modifiers::SHIFT), mv(M::RightWord, true));
+        // ⌘← / ⌘→ go to the ends of the line, not by word.
+        assert_eq!(k(Key::ArrowLeft, cmd), mv(M::Home, false));
+        assert_eq!(k(Key::ArrowRight, cmd | Modifiers::SHIFT), mv(M::End, true));
+        assert_eq!(k(Key::ArrowUp, cmd), mv(M::BufferStart, false));
+        assert_eq!(k(Key::ArrowDown, cmd | Modifiers::SHIFT), mv(M::BufferEnd, true));
+        assert_eq!(k(Key::ArrowUp, Modifiers::ALT), mv(M::ParagraphStart, false));
+        // Deleting by word and to the line's ends.
+        assert_eq!(k(Key::Backspace, Modifiers::NONE), Some(EditAction::Backspace));
+        assert_eq!(k(Key::Backspace, Modifiers::ALT), Some(EditAction::DeleteTo(M::PreviousWord)));
+        assert_eq!(k(Key::Backspace, cmd), Some(EditAction::DeleteTo(M::Home)));
+        assert_eq!(k(Key::Delete, Modifiers::ALT), Some(EditAction::DeleteTo(M::NextWord)));
+        assert_eq!(k(Key::Delete, cmd), Some(EditAction::DeleteTo(M::End)));
+        // The Control keys of every macOS text field.
+        assert_eq!(k(Key::A, Modifiers::CTRL), mv(M::ParagraphStart, false));
+        assert_eq!(k(Key::E, Modifiers::CTRL | Modifiers::SHIFT), mv(M::ParagraphEnd, true));
+        assert_eq!(k(Key::K, Modifiers::CTRL), Some(EditAction::DeleteTo(M::ParagraphEnd)));
+        assert_eq!(k(Key::A, cmd), Some(EditAction::SelectAll));
+        assert_eq!(k(Key::Enter, Modifiers::SHIFT), Some(EditAction::Enter));
+    }
+
+    #[test]
+    fn windows_and_linux_keys_use_ctrl_for_words() {
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        let k = |key, m| key_command(key, m, false);
+        assert_eq!(k(Key::ArrowLeft, ctrl), mv(M::LeftWord, false));
+        assert_eq!(k(Key::ArrowRight, ctrl | Modifiers::SHIFT), mv(M::RightWord, true));
+        assert_eq!(k(Key::Home, Modifiers::NONE), mv(M::Home, false));
+        assert_eq!(k(Key::End, ctrl | Modifiers::SHIFT), mv(M::BufferEnd, true));
+        assert_eq!(k(Key::Backspace, ctrl), Some(EditAction::DeleteTo(M::PreviousWord)));
+        assert_eq!(k(Key::Delete, ctrl), Some(EditAction::DeleteTo(M::NextWord)));
+        assert_eq!(k(Key::A, ctrl), Some(EditAction::SelectAll));
     }
 }

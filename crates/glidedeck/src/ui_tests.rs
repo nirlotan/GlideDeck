@@ -817,9 +817,10 @@ fn rich_text_formatting_while_editing_in_place() {
     h.run_steps(2);
     h.key_press(Key::Enter);
     h.run_steps(2);
-    // Select "bold" (the last word) with Shift+Ctrl+Left, then Ctrl+B.
+    // Select "bold" (the last word) with Shift+⌥+Left (Shift+Ctrl+Left off the Mac), then Ctrl/⌘+B.
+    let word = if h.ctx.os() == egui::os::OperatingSystem::Mac { Modifiers::ALT } else { Modifiers::COMMAND };
     h.key_press_modifiers(Modifiers::COMMAND, Key::End);
-    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowLeft);
+    h.key_press_modifiers(word | Modifiers::SHIFT, Key::ArrowLeft);
     h.run_steps(2);
     h.key_press_modifiers(Modifiers::COMMAND, Key::B);
     h.run_steps(2);
@@ -1056,16 +1057,46 @@ fn speaker_notes_panel_about_window_and_single_screen_presenter_view() {
     h.state_mut().updater.open = false;
     h.run_steps(2);
 
-    // Presenter view on one screen: no audience window over the notes.
+    // Presenter view on one screen: no audience window over the notes. (With a
+    // second display connected, the audience view opens on it straight away.)
+    let second_display = crate::displays::list().len() > 1;
     let ctx = h.ctx.clone();
     h.state_mut().start_presenting(&ctx, 1, Some(true));
     h.run_steps(6);
     let console = |h: &Harness<'_, GlideDeckApp>| h.state().presenting.as_ref().and_then(|p| p.console.as_ref()).map(|c| c.audience_open);
-    assert_eq!(console(&h), Some(false), "the console shows the live slide itself");
+    assert_eq!(console(&h), Some(second_display), "on one screen the console shows the live slide itself");
     h.get_by_label_contains("Stress the 87% number");
-    h.get_by_label_contains("Open audience window").click();
+    if !second_display {
+        h.get_by_label_contains("Open audience window").click();
+        h.run_steps(3);
+        assert_eq!(console(&h), Some(true));
+    }
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().presenting.is_none());
+}
+
+#[test]
+fn clicking_the_slide_in_presenter_view_moves_the_show() {
+    let mut doc = crate::design::build_template(crate::design::Template::PitchDeck);
+    for s in &mut doc.path {
+        s.builds.clear();
+    }
+    let mut h = harness(Some(doc));
+    let ctx = h.ctx.clone();
+    h.state_mut().start_presenting(&ctx, 0, Some(true));
+    h.run_steps(6);
+    let step = |h: &Harness<'_, GlideDeckApp>| h.state().presenting.as_ref().map(|p| p.step);
+    // The current slide fills the console's left column.
+    let slide = Pos2::new(400.0, 300.0);
+    click(&mut h, slide);
+    h.run_steps(2);
+    assert_eq!(step(&h), Some(1), "a click on the slide moves on");
+    h.event(Event::PointerButton { pos: slide, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    h.event(Event::PointerButton { pos: slide, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE });
     h.run_steps(3);
-    assert_eq!(console(&h), Some(true));
+    assert_eq!(step(&h), Some(0), "a right-click goes back");
     h.key_press(Key::Escape);
     h.run_steps(2);
     assert!(h.state().presenting.is_none());

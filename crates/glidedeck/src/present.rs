@@ -14,6 +14,8 @@ use glam::DVec2;
 use glide_core::{Camera, CameraTween};
 
 const AUDIENCE: &str = "glidedeck-audience";
+/// The audience window's title (macOS finds the window by it).
+const AUDIENCE_TITLE: &str = "GlideDeck — Audience";
 
 pub struct Presenting {
     pub step: usize,
@@ -21,6 +23,10 @@ pub struct Presenting {
     last_viewport: DVec2,
     last_activity: f64,
     was_fullscreen: bool,
+    /// Single screen on macOS: the editor window covering its display.
+    cover: Option<crate::cover::Cover>,
+    /// Cover the editor window on the next frame (it needs the frame's window).
+    cover_main: bool,
     /// A black or white screen hiding the show (B / W).
     pub blank: Option<Color32>,
     /// The pointer is a laser dot (L).
@@ -46,8 +52,14 @@ pub struct Console {
     /// starts closed (as in PowerPoint): the console shows the live slide, and
     /// the window can be opened to drag onto a projector.
     pub audience_open: bool,
-    /// Pending re-fullscreen after moving the audience window to another display.
+    /// Frames until the audience window goes fullscreen: it is opened as a
+    /// normal window on its display first, because a window created
+    /// fullscreen lands on the display that has the focus.
     refullscreen_in: u8,
+    /// The display the audience view goes fullscreen on (None: the one it is on).
+    audience_display: Option<crate::displays::Display>,
+    /// macOS: the audience window covering its display.
+    cover: Option<crate::cover::Cover>,
     /// Frames until the audience window is brought to the front (single display).
     focus_audience_in: u8,
     notes_size: f32,
@@ -122,21 +134,21 @@ impl GlideDeckApp {
             let target = crate::displays::audience_display(&displays, center);
             // Full HD-ish on a projector; smaller when it shares the screen with the console.
             let size = if target.is_some() { egui::vec2(1280.0, 720.0) } else { egui::vec2(960.0, 540.0) };
-            let mut audience = egui::ViewportBuilder::default()
-                .with_title("GlideDeck — Audience")
-                .with_inner_size(size)
-                .with_min_inner_size([320.0, 180.0])
-                .with_icon(crate::app_icon());
-            match target {
+            // On the projector it opens as a normal window first and goes
+            // fullscreen there a moment later (see `refullscreen_in`).
+            let at = match target {
                 Some(d) => {
                     let (x, y) = d.center_in_points(native_ppp);
-                    audience = audience.with_position([x - size.x / 2.0, y - size.y / 2.0]).with_fullscreen(true);
+                    egui::pos2(x - size.x / 2.0, y - size.y / 2.0)
                 }
-                None => {
-                    let at = outer.map(|r| r.min + egui::vec2(60.0, 60.0)).unwrap_or(egui::pos2(80.0, 80.0));
-                    audience = audience.with_position(at);
-                }
-            }
+                None => outer.map(|r| r.min + egui::vec2(60.0, 60.0)).unwrap_or(egui::pos2(80.0, 80.0)),
+            };
+            let audience = egui::ViewportBuilder::default()
+                .with_title(AUDIENCE_TITLE)
+                .with_inner_size(size)
+                .with_min_inner_size([320.0, 180.0])
+                .with_position(at)
+                .with_icon(crate::app_icon());
             Console {
                 timer_start: now,
                 paused_at: None,
@@ -144,18 +156,23 @@ impl GlideDeckApp {
                 audience_fullscreen: target.is_some(),
                 second_display: target.is_some(),
                 audience_open: target.is_some(),
-                refullscreen_in: 0,
+                refullscreen_in: if target.is_some() { 2 } else { 0 },
+                audience_display: target,
+                cover: None,
                 focus_audience_in: 0,
                 notes_size: 20.0,
             }
         });
         let single = console.is_none();
+        let mac = cfg!(target_os = "macos");
         self.presenting = Some(Presenting {
             step,
             editor_camera: self.camera,
             last_viewport: DVec2::ZERO,
             last_activity: now,
             was_fullscreen,
+            cover: None,
+            cover_main: single && mac && !was_fullscreen,
             blank: None,
             laser: false,
             console,
@@ -164,7 +181,7 @@ impl GlideDeckApp {
         });
         self.nav.stop();
         self.drag = crate::canvas::Drag::None;
-        if single {
+        if single && !mac {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
     }
@@ -175,7 +192,8 @@ impl GlideDeckApp {
             self.current_step = Some(p.step);
             self.camera = p.editor_camera;
             self.nav.stop();
-            if p.console.is_none() && !p.was_fullscreen {
+            // On macOS the windows' covers are dropped with `p`, which puts them back.
+            if p.console.is_none() && !p.was_fullscreen && !cfg!(target_os = "macos") {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             }
             if let Some(f) = self.doc.step_frame(p.step) {
@@ -481,6 +499,11 @@ pub fn present_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe:
         return;
     }
     let ctx = ui.ctx().clone();
+    if let Some(p) = &mut app.presenting
+        && std::mem::take(&mut p.cover_main)
+    {
+        p.cover = crate::cover::Cover::main_window(frame);
+    }
     let bg = app.doc.background;
     let fill = Color32::from_rgb(bg.r(), bg.g(), bg.b());
     let mut exit = false;
@@ -590,8 +613,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
     if console.refullscreen_in > 0 {
         console.refullscreen_in -= 1;
         if console.refullscreen_in == 0 {
-            ctx.send_viewport_cmd_to(audience_id, egui::ViewportCommand::Fullscreen(true));
-            console.audience_fullscreen = true;
+            set_audience_fullscreen(&ctx, console, true);
         }
     }
     let bg = app.doc.background;
@@ -621,6 +643,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
     if close_audience && let Some(c) = app.presenting.as_mut().and_then(|p| p.console.as_mut()) {
         c.audience_open = false;
         c.audience_fullscreen = false;
+        c.cover = None;
     }
     if exit {
         app.stop_presenting(&ctx);
@@ -772,6 +795,14 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
             if let Some(tex) = current_tex {
                 egui::Image::new(egui::load::SizedTexture::new(tex, shown.size())).corner_radius(8).paint_at(ui, shown);
             }
+            // Clicking the slide moves the show on (right-click goes back),
+            // as it does on the audience screen.
+            let r = ui.interact(shown, egui::Id::new("presenter-now"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if r.clicked() {
+                clicked = Some(Click::Next);
+            } else if r.secondary_clicked() {
+                clicked = Some(Click::Prev);
+            }
         } else {
             // No audience window: the show itself runs here (clicks advance it).
             let mut live = ui.new_child(egui::UiBuilder::new().max_rect(shown));
@@ -873,8 +904,11 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
             return;
         }
         Some(click) => {
-            let native_ppp = ctx.input(|i| i.viewport().native_pixels_per_point.unwrap_or(1.0));
+            let (native_ppp, console_rect, console_maximized) =
+                ctx.input(|i| (i.viewport().native_pixels_per_point.unwrap_or(1.0), i.viewport().outer_rect, i.viewport().maximized.unwrap_or(false)));
             let audience_rect = ctx.input_for(audience_id, |i| i.viewport().outer_rect);
+            // Where the console goes when Swap would put the show over it.
+            let mut move_console: Option<crate::displays::Display> = None;
             if let Some(console) = app.presenting.as_mut().and_then(|p| p.console.as_mut()) {
                 match click {
                     Click::Pause => match console.paused_at.take() {
@@ -890,25 +924,55 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
                     Click::Audience => {
                         console.audience_open = !console.audience_open;
                         console.audience_fullscreen = false;
+                        console.cover = None;
                     }
                     Click::Fullscreen => {
-                        console.audience_fullscreen = !console.audience_fullscreen;
-                        ctx.send_viewport_cmd_to(audience_id, egui::ViewportCommand::Fullscreen(console.audience_fullscreen));
+                        // Fullscreen on whichever display the window was dragged to.
+                        console.audience_display = None;
+                        let on = !console.audience_fullscreen;
+                        set_audience_fullscreen(&ctx, console, on);
                     }
                     Click::Swap => {
-                        // Move the audience window to the next display, then fullscreen it there.
+                        // Move the audience window to the next display and fullscreen it
+                        // there; the console moves to the display the show left, so the
+                        // show never ends up covering it.
                         let displays = crate::displays::list();
                         let k = if cfg!(windows) { native_ppp as f64 } else { 1.0 };
-                        let here = audience_rect.map(|r| (r.center().x as f64 * k, r.center().y as f64 * k)).unwrap_or_default();
-                        let i = displays.iter().position(|d| d.contains(here.0, here.1)).unwrap_or(0);
-                        if let Some(d) = displays.get((i + 1) % displays.len().max(1)) {
-                            let (x, y) = d.center_in_points(native_ppp);
-                            ctx.send_viewport_cmd_to(audience_id, egui::ViewportCommand::Fullscreen(false));
-                            ctx.send_viewport_cmd_to(audience_id, egui::ViewportCommand::OuterPosition(egui::pos2(x - 640.0, y - 360.0)));
-                            console.refullscreen_in = 3;
+                        let center = |r: Option<egui::Rect>| r.map(|r| (r.center().x as f64 * k, r.center().y as f64 * k)).unwrap_or_default();
+                        let audience_at = match console.audience_display {
+                            Some(d) => (d.x + d.width / 2.0, d.y + d.height / 2.0),
+                            None => center(audience_rect),
+                        };
+                        if let Some((d, console_to)) = crate::displays::swap_targets(&displays, audience_at, center(console_rect)) {
+                            move_console = console_to;
+                            console.audience_display = Some(d);
+                            if cfg!(target_os = "macos") {
+                                set_audience_fullscreen(&ctx, console, true);
+                            } else {
+                                let (x, y) = d.center_in_points(native_ppp);
+                                ctx.send_viewport_cmd_to(audience_id, egui::ViewportCommand::Fullscreen(false));
+                                ctx.send_viewport_cmd_to(audience_id, egui::ViewportCommand::OuterPosition(egui::pos2(x - 640.0, y - 360.0)));
+                                console.refullscreen_in = 3;
+                            }
                         }
                     }
                     _ => {}
+                }
+            }
+            if let Some(d) = move_console {
+                if cfg!(target_os = "macos") {
+                    crate::cover::move_main_window(frame, d);
+                } else {
+                    let size = console_rect.map_or(egui::vec2(1280.0, 800.0), |r| r.size());
+                    let (x, y) = d.center_in_points(native_ppp);
+                    // A maximized window is restored, moved, and maximized again on its new display.
+                    if console_maximized {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x - size.x / 2.0, y - size.y / 2.0)));
+                    if console_maximized {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                    }
                 }
             }
         }
@@ -916,6 +980,26 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
     }
     // The timer and clock tick.
     ctx.request_repaint_after(std::time::Duration::from_millis(250));
+}
+
+/// Puts the audience window fullscreen on `console.audience_display` (or the
+/// display it is on), or back into a normal window.
+fn set_audience_fullscreen(ctx: &egui::Context, console: &mut Console, on: bool) {
+    console.audience_fullscreen = on;
+    if cfg!(target_os = "macos") {
+        // Covering the display rather than macOS fullscreen: no Space of its own.
+        if !on {
+            console.cover = None;
+        } else if let Some(cover) = &console.cover {
+            if let Some(d) = console.audience_display {
+                cover.move_to(d);
+            }
+        } else {
+            console.cover = crate::cover::Cover::window_titled(AUDIENCE_TITLE, console.audience_display);
+        }
+    } else {
+        ctx.send_viewport_cmd_to(egui::ViewportId::from_hash_of(AUDIENCE), egui::ViewportCommand::Fullscreen(on));
+    }
 }
 
 /// The largest rect of `aspect` (width / height) centered in `area`.

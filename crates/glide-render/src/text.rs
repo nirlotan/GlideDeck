@@ -78,7 +78,12 @@ impl Built {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EditState {
     pub cursor: Cursor,
+    /// The other end of the selection. None when nothing is selected (an
+    /// [`TextEngine::edit`] result never holds an anchor equal to the cursor).
     pub anchor: Option<Cursor>,
+    /// The column kept while moving up and down through lines of different
+    /// lengths (reference units), as native text fields do.
+    pub goal_x: Option<i32>,
 }
 
 impl EditState {
@@ -86,7 +91,12 @@ impl EditState {
     pub fn select_all(content: &str) -> Self {
         let lines: Vec<&str> = content.split('\n').collect();
         let last = lines.len().saturating_sub(1);
-        EditState { cursor: Cursor::new(last, lines[last].len()), anchor: Some(Cursor::new(0, 0)) }
+        EditState { cursor: Cursor::new(last, lines[last].len()), anchor: Some(Cursor::new(0, 0)), goal_x: None }
+    }
+
+    /// A caret at `cursor` with nothing selected.
+    pub fn caret(cursor: Cursor) -> Self {
+        EditState { cursor, anchor: None, goal_x: None }
     }
 }
 
@@ -96,11 +106,17 @@ pub enum EditAction {
     Enter,
     Backspace,
     Delete,
+    /// Deletes the selection or, with none, the text between the caret and
+    /// where `motion` would take it (a word back, the start of the line...).
+    DeleteTo(Motion),
     Move { motion: Motion, select: bool },
     SelectAll,
     /// A click at a point in the element's local space (`extend` = shift-click).
     Click { at: DVec2, extend: bool },
+    /// Selects the word at the point.
     DoubleClick { at: DVec2 },
+    /// Selects the paragraph at the point.
+    TripleClick { at: DVec2 },
     Drag { at: DVec2 },
     Copy,
     Cut,
@@ -556,12 +572,16 @@ impl TextEngine {
         let built = self.build(text);
         let k = built.scale;
         let half = DVec2::new(built.box_w() as f64, built.height as f64) * k * 0.5;
-        let to_buffer = |p: DVec2, rtl_offset: f32| -> (i32, i32) {
+        // Each laid-out line's bottom and direction, to place a point in the
+        // buffer: left-to-right list text sits after the hanging indent.
+        let rows: Vec<(f32, bool)> = built.buffer.layout_runs().map(|r| (r.line_top + r.line_height, r.rtl)).collect();
+        let indent = built.indent;
+        let to_buffer = |p: DVec2| -> (i32, i32) {
             let b = (p + half) / k;
-            ((b.x as f32 - rtl_offset) as i32, b.y as i32)
+            let rtl = rows.iter().find(|(bottom, _)| (b.y as f32) < *bottom).or(rows.last()).is_some_and(|(_, rtl)| *rtl);
+            ((b.x as f32 - if rtl { 0.0 } else { indent }) as i32, b.y as i32)
         };
         let mut editor = Editor::new(built.buffer);
-        let lines = editor.with_buffer(|b| b.lines.len());
         let clamp = |c: Cursor, ed: &Editor| -> Cursor {
             ed.with_buffer(|b| {
                 let line = c.line.min(b.lines.len().saturating_sub(1));
@@ -573,15 +593,22 @@ impl TextEngine {
                 Cursor::new_with_affinity(line, index, c.affinity)
             })
         };
+        let same = |a: Cursor, b: Cursor| (a.line, a.index) == (b.line, b.index);
         let cursor = clamp(state.cursor, &editor);
         editor.set_cursor(cursor);
-        if let Some(anchor) = state.anchor {
-            editor.set_selection(Selection::Normal(clamp(anchor, &editor)));
+        // An anchor on the caret selects nothing: restoring it as a selection
+        // would make the next arrow key or Backspace silently do nothing.
+        if let Some(anchor) = state.anchor.map(|a| clamp(a, &editor)).filter(|a| !same(*a, cursor)) {
+            editor.set_selection(Selection::Normal(anchor));
         }
+        let mut goal_x = state.goal_x;
         let mut copied = None;
-        let indent = built.indent;
         for action in actions {
             let fs = &mut self.fonts;
+            // Only moving up and down keeps the remembered column.
+            if !matches!(action, EditAction::Move { motion: Motion::Up | Motion::Down, .. }) {
+                goal_x = None;
+            }
             match action {
                 EditAction::Insert(s) => editor.insert_string(s, None),
                 EditAction::Enter => {
@@ -590,19 +617,52 @@ impl TextEngine {
                 }
                 EditAction::Backspace => editor.action(fs, Action::Backspace),
                 EditAction::Delete => editor.action(fs, Action::Delete),
+                EditAction::DeleteTo(motion) => {
+                    if !editor.delete_selection() {
+                        let from = editor.cursor();
+                        if let Some((to, _)) = editor.with_buffer_mut(|b| b.cursor_motion(fs, from, None, *motion))
+                            && !same(to, from)
+                        {
+                            editor.set_selection(Selection::Normal(from));
+                            editor.set_cursor(to);
+                            editor.delete_selection();
+                        }
+                    }
+                }
                 EditAction::Move { motion, select } => {
+                    let mut from = editor.cursor();
                     if *select {
                         if editor.selection() == Selection::None {
-                            editor.set_selection(Selection::Normal(editor.cursor()));
+                            editor.set_selection(Selection::Normal(from));
                         }
                     } else if let Some((a, b)) = editor.selection_bounds() {
-                        // Collapse an existing selection toward the motion, like other editors.
+                        // With a selection, the plain arrows just collapse it to the
+                        // edge they point at; other moves start from that edge.
                         editor.set_selection(Selection::None);
-                        let toward_start = matches!(motion, Motion::Left | Motion::Up | Motion::Home | Motion::PreviousWord | Motion::BufferStart);
-                        editor.set_cursor(if toward_start { a } else { b });
-                        continue;
+                        let rtl = editor.with_buffer(|buf| buf.layout_runs().find(|r| r.line_i == from.line).is_some_and(|r| r.rtl));
+                        let toward_start = match motion {
+                            Motion::Left | Motion::LeftWord => !rtl,
+                            Motion::Right | Motion::RightWord => rtl,
+                            Motion::Previous
+                            | Motion::Up
+                            | Motion::Home
+                            | Motion::SoftHome
+                            | Motion::ParagraphStart
+                            | Motion::PageUp
+                            | Motion::PreviousWord
+                            | Motion::BufferStart => true,
+                            _ => false,
+                        };
+                        from = if toward_start { a } else { b };
+                        editor.set_cursor(from);
+                        if matches!(motion, Motion::Left | Motion::Right | Motion::Previous | Motion::Next) {
+                            continue;
+                        }
                     }
-                    editor.action(fs, Action::Motion(*motion));
+                    if let Some((to, x)) = editor.with_buffer_mut(|b| b.cursor_motion(fs, from, goal_x, *motion)) {
+                        editor.set_cursor(to);
+                        goal_x = x;
+                    }
                 }
                 EditAction::SelectAll => {
                     editor.set_selection(Selection::Normal(Cursor::new(0, 0)));
@@ -613,7 +673,7 @@ impl TextEngine {
                     editor.set_cursor(end);
                 }
                 EditAction::Click { at, extend } => {
-                    let (x, y) = to_buffer(*at, indent);
+                    let (x, y) = to_buffer(*at);
                     if *extend {
                         if editor.selection() == Selection::None {
                             editor.set_selection(Selection::Normal(editor.cursor()));
@@ -624,11 +684,15 @@ impl TextEngine {
                     }
                 }
                 EditAction::DoubleClick { at } => {
-                    let (x, y) = to_buffer(*at, indent);
+                    let (x, y) = to_buffer(*at);
                     editor.action(fs, Action::DoubleClick { x, y });
                 }
+                EditAction::TripleClick { at } => {
+                    let (x, y) = to_buffer(*at);
+                    editor.action(fs, Action::TripleClick { x, y });
+                }
                 EditAction::Drag { at } => {
-                    let (x, y) = to_buffer(*at, indent);
+                    let (x, y) = to_buffer(*at);
                     editor.action(fs, Action::Drag { x, y });
                 }
                 EditAction::Copy => copied = editor.copy_selection(),
@@ -637,16 +701,23 @@ impl TextEngine {
                     editor.delete_selection();
                 }
             }
+            // Word and paragraph selections (double and triple click) become plain
+            // ranges, so they carry over to the next edit and to formatting.
+            if matches!(editor.selection(), Selection::Word(_) | Selection::Line(_))
+                && let Some((a, b)) = editor.selection_bounds()
+            {
+                editor.set_selection(Selection::Normal(a));
+                editor.set_cursor(b);
+            }
         }
-        let _ = lines;
         let content = editor.with_buffer(|b| b.lines.iter().map(|l| l.text()).collect::<Vec<_>>().join("\n"));
-        let new_state = EditState {
-            cursor: editor.cursor(),
-            anchor: match editor.selection() {
-                Selection::None => None,
-                Selection::Normal(c) | Selection::Line(c) | Selection::Word(c) => Some(c),
-            },
-        };
+        let cursor = editor.cursor();
+        let anchor = match editor.selection() {
+            Selection::Normal(c) | Selection::Line(c) | Selection::Word(c) => Some(c),
+            Selection::None => None,
+        }
+        .filter(|a| !same(*a, cursor));
+        let new_state = EditState { cursor, anchor, goal_x };
 
         // Geometry from a fresh layout of the new content (what the renderer draws).
         let mut after = text.clone();
@@ -657,7 +728,7 @@ impl TextEngine {
         let local = |x: f32, y: f32| DVec2::new(x as f64 * k, y as f64 * k) - half;
         let mut caret = None;
         let mut selection = Vec::new();
-        let bounds = new_state.anchor.map(|a| if (a.line, a.index) <= (new_state.cursor.line, new_state.cursor.index) { (a, new_state.cursor) } else { (new_state.cursor, a) });
+        let bounds = new_state.anchor.map(|a| if (a.line, a.index) <= (cursor.line, cursor.index) { (a, cursor) } else { (cursor, a) });
         for run in built.buffer.layout_runs() {
             let dx = built.offset(run.rtl);
             if caret.is_none()
@@ -665,9 +736,19 @@ impl TextEngine {
             {
                 caret = Some([local(dx + x, run.line_top), local(dx + x, run.line_top + run.line_height)]);
             }
-            if let Some((a, b)) = bounds {
+            // `highlight` only checks the first and last selected lines, so the
+            // runs outside the selection have to be left out here.
+            if let Some((a, b)) = bounds
+                && (a.line..=b.line).contains(&run.line_i)
+            {
+                let before = selection.len();
                 for (x, w) in run.highlight(a, b) {
                     selection.push([local(dx + x, run.line_top), local(dx + x + w.max(REFERENCE_SIZE * 0.15), run.line_top + run.line_height)]);
+                }
+                // An empty line inside the selection still shows a sliver.
+                if selection.len() == before && run.glyphs.is_empty() && run.line_i < b.line {
+                    let x = dx + run.cursor_position(&Cursor::new(run.line_i, 0)).unwrap_or(0.0);
+                    selection.push([local(x, run.line_top), local(x + REFERENCE_SIZE * 0.15, run.line_top + run.line_height)]);
                 }
             }
         }
@@ -840,7 +921,7 @@ mod tests {
     fn editing_handles_hebrew_and_selection() {
         let mut engine = TextEngine::new();
         let t = TextBlock::new("שלום");
-        let mut state = EditState { cursor: Cursor::new(0, "שלום".len()), anchor: None };
+        let mut state = EditState::caret(Cursor::new(0, "שלום".len()));
         let r = engine.edit(&t, state, &[EditAction::Insert(" עולם".into())]);
         assert_eq!(r.content, "שלום עולם");
         state = r.state;
@@ -852,11 +933,116 @@ mod tests {
         assert_eq!(r.content, "");
         // The caret of right-to-left text after typing sits at the visual left edge.
         let t = TextBlock::new("שלום");
-        let end = EditState { cursor: Cursor::new(0, "שלום".len()), anchor: None };
+        let end = EditState::caret(Cursor::new(0, "שלום".len()));
         let r = engine.edit(&t, end, &[]);
         let caret = r.caret.unwrap();
         let size = engine.layout(&t).size;
         assert!(caret[0].x < -size.x * 0.4, "RTL end-of-text caret is on the left: {caret:?}");
+    }
+
+    /// The selected text of a one-paragraph edit result.
+    fn selected(content: &str, s: &EditState) -> String {
+        let a = s.anchor.expect("a selection");
+        let (lo, hi) = if a.index < s.cursor.index { (a.index, s.cursor.index) } else { (s.cursor.index, a.index) };
+        content[lo..hi].to_owned()
+    }
+
+    /// The local point in the middle of the caret at `index` of the first line.
+    fn point_at(engine: &mut TextEngine, t: &TextBlock, line: usize, index: usize) -> DVec2 {
+        let c = engine.edit(t, EditState::caret(Cursor::new(line, index)), &[]).caret.unwrap();
+        (c[0] + c[1]) * 0.5
+    }
+
+    #[test]
+    fn selection_covers_only_the_selected_lines() {
+        let mut engine = TextEngine::new();
+        let t = TextBlock::new("first line\nsecond line\nthird line");
+        // "cond", inside the middle line: one rectangle, on that line.
+        let state = EditState { cursor: Cursor::new(1, 6), anchor: Some(Cursor::new(1, 2)), goal_x: None };
+        let r = engine.edit(&t, state, &[]);
+        assert_eq!(r.selection.len(), 1, "{:?}", r.selection);
+        let caret = r.caret.unwrap();
+        let [a, b] = r.selection[0];
+        assert!((a.y - caret[0].y).abs() < 1e-6 && (b.y - caret[1].y).abs() < 1e-6, "on the caret's line");
+        // From the first line into the second: nothing on the third.
+        let state = EditState { cursor: Cursor::new(1, 3), anchor: Some(Cursor::new(0, 6)), goal_x: None };
+        let r = engine.edit(&t, state, &[]);
+        assert_eq!(r.selection.len(), 2, "{:?}", r.selection);
+        assert!(r.selection.iter().all(|[_, b]| b.y <= caret[1].y + 1e-6), "the third line is not highlighted");
+    }
+
+    #[test]
+    fn an_empty_selection_does_not_swallow_keys() {
+        let mut engine = TextEngine::new();
+        let t = TextBlock::new("abc");
+        // A click with a tiny drag leaves the anchor on the caret.
+        let state = EditState { cursor: Cursor::new(0, 2), anchor: Some(Cursor::new(0, 2)), goal_x: None };
+        assert_eq!(engine.edit(&t, state, &[EditAction::Backspace]).content, "ac");
+        let r = engine.edit(&t, state, &[EditAction::Move { motion: Motion::Left, select: false }]);
+        assert_eq!((r.state.cursor.index, r.state.anchor), (1, None));
+        // Selecting a character and back again leaves nothing selected.
+        let there_and_back = [EditAction::Move { motion: Motion::Right, select: true }, EditAction::Move { motion: Motion::Left, select: true }];
+        let r = engine.edit(&t, EditState::caret(Cursor::new(0, 1)), &there_and_back);
+        assert_eq!(r.state.anchor, None);
+        assert!(r.selection.is_empty());
+    }
+
+    #[test]
+    fn plain_arrows_collapse_a_selection_to_its_edge() {
+        let mut engine = TextEngine::new();
+        let t = TextBlock::new("hello world");
+        let sel = EditState { cursor: Cursor::new(0, 8), anchor: Some(Cursor::new(0, 2)), goal_x: None };
+        let r = engine.edit(&t, sel, &[EditAction::Move { motion: Motion::Left, select: false }]);
+        assert_eq!((r.state.cursor.index, r.state.anchor), (2, None));
+        let r = engine.edit(&t, sel, &[EditAction::Move { motion: Motion::Right, select: false }]);
+        assert_eq!((r.state.cursor.index, r.state.anchor), (8, None));
+        // Line moves start from the selection's edge rather than stopping there.
+        let r = engine.edit(&t, sel, &[EditAction::Move { motion: Motion::End, select: false }]);
+        assert_eq!(r.state.cursor.index, 11);
+    }
+
+    #[test]
+    fn double_and_triple_click_select_a_word_and_a_paragraph() {
+        let mut engine = TextEngine::new();
+        let t = TextBlock::new("hello brave world");
+        let at = point_at(&mut engine, &t, 0, 8);
+        let r = engine.edit(&t, EditState::caret(Cursor::new(0, 0)), &[EditAction::DoubleClick { at }]);
+        assert_eq!(selected(&r.content, &r.state), "brave");
+        assert!(!r.selection.is_empty(), "the word is highlighted");
+        // The selection survives into the next edit: typing replaces the word.
+        let r = engine.edit(&t, r.state, &[EditAction::Insert("bold".into())]);
+        assert_eq!(r.content, "hello bold world");
+
+        let t = TextBlock::new("one\ntwo words\nthree");
+        let at = point_at(&mut engine, &t, 1, 5);
+        let r = engine.edit(&t, EditState::caret(Cursor::new(0, 0)), &[EditAction::TripleClick { at }]);
+        assert_eq!(r.state.anchor.map(|a| (a.line, a.index)), Some((1, 0)));
+        assert_eq!((r.state.cursor.line, r.state.cursor.index), (1, "two words".len()));
+    }
+
+    #[test]
+    fn deletes_by_word_and_to_the_line_start() {
+        let mut engine = TextEngine::new();
+        let t = TextBlock::new("one two three");
+        let end = EditState::caret(Cursor::new(0, 13));
+        assert_eq!(engine.edit(&t, end, &[EditAction::DeleteTo(Motion::PreviousWord)]).content, "one two ");
+        assert_eq!(engine.edit(&t, EditState::caret(Cursor::new(0, 7)), &[EditAction::DeleteTo(Motion::Home)]).content, " three");
+        assert_eq!(engine.edit(&t, EditState::caret(Cursor::new(0, 4)), &[EditAction::DeleteTo(Motion::NextWord)]).content, "one  three");
+        // With a selection, only the selection goes.
+        let sel = EditState { cursor: Cursor::new(0, 7), anchor: Some(Cursor::new(0, 4)), goal_x: None };
+        assert_eq!(engine.edit(&t, sel, &[EditAction::DeleteTo(Motion::Home)]).content, "one  three");
+    }
+
+    #[test]
+    fn up_and_down_keep_the_column() {
+        let mut engine = TextEngine::new();
+        let t = TextBlock::new("a long first line\nab\nanother long line");
+        let down = EditAction::Move { motion: Motion::Down, select: false };
+        let r = engine.edit(&t, EditState::caret(Cursor::new(0, 10)), std::slice::from_ref(&down));
+        assert_eq!((r.state.cursor.line, r.state.cursor.index), (1, 2));
+        let r = engine.edit(&t, r.state, &[down]);
+        assert_eq!(r.state.cursor.line, 2);
+        assert!(r.state.cursor.index > 6, "back near the first line's column, not the short line's: {:?}", r.state.cursor);
     }
 
     #[test]
@@ -886,7 +1072,7 @@ mod tests {
         assert!(engine.layout(&big).size.y > base.size.y * 1.5, "a larger word makes its line taller");
 
         // Caret geometry follows the formatted layout.
-        let r = engine.edit(&big, EditState { cursor: Cursor::new(0, 12), anchor: None }, &[]);
+        let r = engine.edit(&big, EditState::caret(Cursor::new(0, 12)), &[]);
         let caret = r.caret.unwrap();
         assert!((caret[1].y - caret[0].y) > base.size.y * 1.5);
     }

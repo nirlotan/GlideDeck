@@ -41,6 +41,20 @@ pub fn audience_display(displays: &[Display], main_window_center: (f64, f64)) ->
         .map(|(_, d)| *d)
 }
 
+/// "Swap displays": the display the audience view moves to (the one after
+/// the display it is on), and the display the presenter console moves to
+/// when the show would otherwise cover it (the one the show left). Points
+/// are window centers in desktop units. None with fewer than two displays.
+pub fn swap_targets(displays: &[Display], audience_at: (f64, f64), console_at: (f64, f64)) -> Option<(Display, Option<Display>)> {
+    if displays.len() < 2 {
+        return None;
+    }
+    let i = displays.iter().position(|d| d.contains(audience_at.0, audience_at.1)).unwrap_or(0);
+    let (from, to) = (displays[i], displays[(i + 1) % displays.len()]);
+    let covered = to.contains(console_at.0, console_at.1);
+    Some((to, covered.then_some(from)))
+}
+
 #[cfg(windows)]
 pub fn list() -> Vec<Display> {
     use std::ffi::c_void;
@@ -158,6 +172,23 @@ mod tests {
         // Three displays: the largest other one.
         let tv = d(-3840.0, 3840.0, false);
         assert_eq!(audience_display(&[laptop, projector, tv], (900.0, 500.0)), Some(tv));
+    }
+
+    #[test]
+    fn swapping_moves_the_console_out_of_the_way() {
+        let laptop = d(0.0, 1920.0, true);
+        let projector = d(1920.0, 1280.0, false);
+        // Show on the projector, console on the laptop: they trade places.
+        assert_eq!(swap_targets(&[laptop, projector], (2500.0, 300.0), (900.0, 500.0)), Some((laptop, Some(projector))));
+        // And back again.
+        assert_eq!(swap_targets(&[laptop, projector], (900.0, 500.0), (2500.0, 300.0)), Some((projector, Some(laptop))));
+        // Three displays: the show moves on; the console stays unless it would be covered.
+        let tv = d(-3840.0, 3840.0, false);
+        let all = [laptop, projector, tv];
+        assert_eq!(swap_targets(&all, (2500.0, 300.0), (900.0, 500.0)), Some((tv, None)));
+        assert_eq!(swap_targets(&all, (-1000.0, 300.0), (900.0, 500.0)), Some((laptop, Some(tv))));
+        // Nowhere to go.
+        assert_eq!(swap_targets(&[laptop], (900.0, 500.0), (900.0, 500.0)), None);
     }
 
     #[test]

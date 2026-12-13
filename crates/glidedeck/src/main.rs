@@ -8,6 +8,7 @@ mod arrange;
 mod arrange_ui;
 mod canvas;
 mod cli;
+mod cover;
 mod demo;
 mod displays;
 mod edit_tools;

@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(byte_offset(s, 0, 1), 1);
         assert_eq!(byte_offset(s, 1, 0), 3);
         assert_eq!(byte_offset(s, 2, 2), 8);
-        let state = EditState { cursor: glide_render::TextCursor::new(1, 2), anchor: Some(glide_render::TextCursor::new(0, 1)) };
+        let state = EditState { cursor: glide_render::TextCursor::new(1, 2), anchor: Some(glide_render::TextCursor::new(0, 1)), goal_x: None };
         assert_eq!(selection_range(s, &state), Some(1..5));
     }
 }

@@ -291,6 +291,7 @@ anyone can open in a browser. Nothing needs to be installed.
   out the screen, and **L** for a laser pointer that follows the mouse.
 - **Presenter view:** the audience sees the show on the projector, and you see the live slide,
   the next slide, your notes, a timer and the clock.
+  Click the slide to advance; **Swap displays** trades the two screens.
   - On a single screen, presenter view shows everything in one window, so you can rehearse.
   - **Open audience window** adds a separate slides-only window when you need one, for example
     to share in a video call.
