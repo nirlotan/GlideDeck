@@ -351,11 +351,11 @@ Then ask, for example:
 > Create a 7-slide GlideDeck presentation about our Q3 results in q3.glide.json, with
 > speaker notes, and export a PowerPoint copy.
 
-The server has 27 tools:
+The server has 29 tools:
 - **Find:** `catalog`, `search_icons`.
 - **Create and read:** `create_presentation`, `import_pptx`, `get_presentation`.
-- **Edit:** `add_slide`, `update_elements`, `add_text`, `add_image`, `set_theme`, `remove_slide`,
-  `add_web_video`, `arrange_slides`, `edit_presentation`, `list_fonts`, `add_font`.
+- **Edit:** `add_slide`, `add_infographic`, `restyle_infographic`, `update_elements`, `add_text`,
+  `add_image`, `set_theme`, `remove_slide`, `add_web_video`, `arrange_slides`, `edit_presentation`, `list_fonts`, `add_font`.
 - **Bring it to life:** `animate`, `auto_animate`, `set_transitions`, `set_notes`,
   `clear_animations`.
 - **Check and deliver:** `render_slide`, `export_pptx`, `export_pdf`, `export_html`, `save_as`,

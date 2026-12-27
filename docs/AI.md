@@ -163,7 +163,7 @@ MCP server also tells the assistant the workflow when it connects.
 |---|---|
 | `catalog` | Templates, slide layouts (with their text fields and icon slots), infographic styles and themes |
 | `create_presentation` | New project from a template; returns every slide's element ids and placeholder text |
-| `get_presentation` | Slides in show order, with the text, icons and images on each |
+| `get_presentation` | Slides in show order, with the text, icons and images on each, and the style of each infographic slide |
 | `add_slide` | Adds a layout slide and fills its text fields and icons |
 | `add_infographic` | Turns a list of bullets into a designed slide in one of eleven styles (metro line, bloom, sunrise, skyline, folders, number wall, poster, bubbles, chapters, chain, switchback) |
 | `restyle_infographic` | Switches an infographic slide to another style, or changes its heading or bullets |

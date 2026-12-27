@@ -29,7 +29,7 @@ show flies the camera between them. Every tool reads and writes a `.glide.json` 
 immediately, which the user can later open and edit in the GlideDeck app (or with `open_in_editor`). \
 Workflow: `catalog` → `create_presentation` (pick a template that fits the story) → `get_presentation` to see \
 each slide's placeholder text with element ids → `update_elements` to replace ALL placeholder text → \
-`add_slide` with a layout and its text fields for more slides, or `add_infographic` to turn 2 to 8 bullets into a designed slide → `render_slide` to check every slide visually → \
+`add_slide` with a layout and its text fields for more slides, or `add_infographic` to turn a list of 2 to 8 points into a designed slide (prefer it to plain bullet text, and vary the styles; `restyle_infographic` switches style or edits the list later) → `render_slide` to check every slide visually → \
 `export_pptx` / `export_pdf` if the user wants PowerPoint or PDF, or `export_html` for a web page that plays the show in a browser with every effect intact. To show a YouTube, Vimeo or Loom video on a slide, use `add_web_video`. To start from an existing PowerPoint file, use `import_pptx`, then `arrange_slides` to give it a zooming path. Keep slide text short: one idea per slide. \
 HOUSE STYLE: GlideDeck's own look is the Darkroom theme: a flat graphite canvas, bone-white type and ONE signal \
 yellow, with no gradients, glows or glass. Daylight is its light twin (cool white, cobalt accent) for bright rooms and \
@@ -808,7 +808,7 @@ impl Server {
                         json!({ "id": b.element, "effect": b.effect.id(), "trigger": serde_json::to_value(b.trigger).unwrap_or_default(), "click": click })
                     })
                     .collect();
-                json!({
+                let mut slide = json!({
                     "step": i + 1,
                     "frame_id": step.frame,
                     "name": name,
@@ -817,7 +817,11 @@ impl Server {
                     "decorative_shapes": shapes.get(&step.frame).copied().unwrap_or(0),
                     "notes": step.notes,
                     "animations": animations,
-                })
+                });
+                if let Some((style, _)) = crate::infographic::read(doc, &step.frame) {
+                    slide["infographic"] = json!(style.id());
+                }
+                slide
             })
             .collect();
         json!({
@@ -1275,8 +1279,8 @@ fn tool_definitions() -> Vec<Value> {
         "additionalProperties": { "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
     });
     vec![
-        tool("catalog", "List templates, layouts and themes",
-            "Lists the presentation templates, slide layouts (with the text fields and icon slots each one has), color themes and the house style (the default look). Call this first.",
+        tool("catalog", "List templates, layouts, infographics and themes",
+            "Lists the presentation templates, slide layouts (with the text fields and icon slots each one has), infographic styles (with how many bullets each takes), color themes and the house style (the default look). Call this first.",
             json!({}), &[], true),
         tool("search_icons", "Search icons",
             "Searches the ~1,500 bundled Phosphor icon names (e.g. 'rocket', 'chart', 'users').",
@@ -1291,10 +1295,10 @@ fn tool_definitions() -> Vec<Value> {
                 "overwrite": { "type": "boolean", "default": false },
             }), &["path"], false),
         tool("get_presentation", "Read a presentation",
-            "Returns the title, theme and slides in show order, with the id, name and current text of every text element, icon and image on each slide.",
+            "Returns the title, theme and slides in show order, with the id, name and current text of every text element, icon and image on each slide. An infographic slide also has `infographic`, its style; change it with `restyle_infographic`.",
             json!({ "path": path_prop() }), &["path"], true),
         tool("add_slide", "Add a slide",
-            "Adds a slide from a layout (see `catalog`) after the given slide (default: at the end), styled with the presentation's theme, and fills its text fields and icons.",
+            "Adds a slide from a layout (see `catalog`) after the given slide (default: at the end), styled with the presentation's theme, and fills its text fields and icons. For a plain list of 2 to 8 points, `add_infographic` gives a better slide.",
             json!({
                 "path": path_prop(),
                 "layout": { "type": "string", "description": "Layout id, e.g. title, section, three-points, comparison, quadrants, dashboard, hub-spokes, venn, process, timeline." },
@@ -1491,6 +1495,12 @@ mod tests {
         for expected in ["catalog", "create_presentation", "add_slide", "add_infographic", "restyle_infographic", "update_elements", "render_slide", "export_pptx", "export_pdf", "export_html", "list_fonts", "add_font", "add_web_video", "import_pptx", "arrange_slides", "animate", "auto_animate", "set_transitions", "set_notes", "clear_animations", "save_as", "open_in_editor"] {
             assert!(names.contains(&expected), "{expected} in {names:?}");
         }
+        // An assistant learns about infographics wherever it looks first.
+        let about = |name: &str| tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap().to_owned();
+        assert!(about("catalog").contains("infographic styles"));
+        assert!(about("add_slide").contains("add_infographic"));
+        let intro = init["result"]["instructions"].as_str().unwrap();
+        assert!(intro.contains("add_infographic") && intro.contains("restyle_infographic"));
         let unknown = call(&mut s, 3, "nope", json!({}));
         assert_eq!(unknown["error"]["code"], -32601);
     }
@@ -1534,6 +1544,11 @@ mod tests {
         assert_eq!(read(2), (InfographicStyle::NumberWall, outline));
         tool_text(&run("restyle_infographic", json!({ "path": "deck", "step": 3, "title": "New plan" })));
         assert_eq!((read(2).0, read(2).1.title.as_str()), (InfographicStyle::NumberWall, "New plan"));
+
+        // Reading the deck says which slides are infographics, and in which style.
+        let deck: Value = serde_json::from_str(&tool_text(&run("get_presentation", json!({ "path": "deck" })))).unwrap();
+        let styles: Vec<Option<&str>> = deck["slides"].as_array().unwrap().iter().map(|s| s["infographic"].as_str()).collect();
+        assert_eq!(styles, [Some("poster"), None, Some("number-wall")]);
 
         // Mistakes are explained and change nothing.
         let before = std::fs::read(dir.join("deck.glide.json")).unwrap();
