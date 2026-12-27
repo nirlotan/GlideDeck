@@ -284,6 +284,13 @@ mod mac {
                 let title: Retained<NSString> = msg_send![&*sub, title];
                 let count: isize = msg_send![&*sub, numberOfItems];
                 eprintln!("MENU SELFTEST: {title} ({count} items)");
+                // The rows too: macOS adds its own to Edit (dictation, emoji), so the count alone says little.
+                for j in 0..count {
+                    let row: Option<Retained<AnyObject>> = msg_send![&*sub, itemAtIndex: j];
+                    let Some(row) = row else { continue };
+                    let name: Retained<NSString> = msg_send![&*row, title];
+                    eprintln!("MENU SELFTEST:   {title} > {}", if name.is_empty() { "-".into() } else { name.to_string() });
+                }
             }
         }
     }

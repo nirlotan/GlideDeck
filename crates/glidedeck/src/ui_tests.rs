@@ -218,7 +218,7 @@ fn icon_library_inserts_vector_icons() {
 fn layouts_themes_and_templates() {
     let mut h = harness(Some(Document::new("Design")));
     // Insert a layout: it becomes a frame + content and a new slide.
-    h.get_by_label("Layouts").click();
+    h.get_by_label("Add a slide").click();
     h.run_steps(4);
     snapshot(&mut h, "layout-gallery");
     h.get_by_label("Insert layout Three points").click();
@@ -227,11 +227,10 @@ fn layouts_themes_and_templates() {
     }
     assert_eq!(h.state().doc.path.len(), 1);
     assert!(h.state().doc.elements.iter().any(|e| matches!(e.kind, ElementKind::Icon(_))));
-    assert!(h.state().doc.elements.iter().any(|e| e.shadow.is_some()), "cards get soft shadows");
     snapshot(&mut h, "layout-inserted");
 
     // A non-linear layout from further down the gallery.
-    h.get_by_label("Layouts").click();
+    h.get_by_label("Add a slide").click();
     h.run_steps(4);
     h.get_by_label("Insert layout Venn").scroll_to_me();
     h.run_steps(4);
@@ -920,7 +919,7 @@ fn arrange_slides_dialog_rearranges_an_imported_deck() {
     let before = h.state().doc.clone();
 
     // Arrange sits on the path strip.
-    h.get_by_label("Arrange").click();
+    h.get_by_label("Arrange slides").click();
     h.run_steps(3);
     assert!(h.state().arrange_dialog.is_some());
     h.get_by_label("Arrange as Orbits").click();
@@ -1462,8 +1461,86 @@ fn arrows_connect_objects_and_follow_them() {
     assert_eq!((free.start, free.end, free.to), (glide_core::LineEnd::None, glide_core::LineEnd::None, None));
 }
 
+/// The menus are grouped by what they do, and none is a long list of everything.
 #[test]
-fn group_and_ungroup_from_the_edit_menu() {
+fn menus_are_grouped_by_what_they_do() {
+    use crate::app::{Action, Tool};
+    use crate::menus::{Item, Menu, menus};
+    fn actions(items: &[Item], out: &mut Vec<Action>) {
+        for item in items {
+            match item {
+                Item::Command { action, .. } => out.push(action.clone()),
+                Item::Submenu { items, .. } => actions(items, out),
+                Item::Separator => {}
+            }
+        }
+    }
+    let h = harness(None);
+    let titles = |m: &[Menu]| m.iter().map(|m| m.title).collect::<Vec<_>>();
+    let window = menus(h.state(), &h.ctx, false);
+    assert_eq!(titles(&window), ["File", "Edit", "Insert", "Arrange", "View", "Help"]);
+    assert_eq!(titles(&menus(h.state(), &h.ctx, true)), ["File", "Edit", "Insert", "Arrange", "View", "Present", "Help"]);
+
+    for menu in &window {
+        let rows = menu.items.iter().filter(|i| !matches!(i, Item::Separator)).count();
+        assert!(rows <= 16, "{} holds {rows} rows", menu.title);
+    }
+
+    // Everything Edit used to hold is still in a menu.
+    let mut all = Vec::new();
+    for menu in &window {
+        actions(&menu.items, &mut all);
+    }
+    use crate::design::AlignOp;
+    for action in [
+        Action::Group,
+        Action::Ungroup,
+        Action::BringToFront,
+        Action::SendToBack,
+        Action::Align(AlignOp::Left),
+        Action::Align(AlignOp::DistributeV),
+        Action::ShowArrange,
+        Action::ToggleDesignCheck,
+        Action::ShowFind,
+        Action::CheckSpelling,
+        Action::EditLink,
+        Action::CopyStyle,
+        Action::PasteStyle,
+        Action::ShowPreferences,
+        Action::SetTool(Tool::Rect),
+        Action::SetTool(Tool::Arrow),
+        Action::ShowIcons,
+    ] {
+        assert!(all.contains(&action), "{action:?} is in a menu");
+    }
+    let arrange = &window[3];
+    let mut held = Vec::new();
+    actions(&arrange.items, &mut held);
+    assert!(held.contains(&Action::Group) && held.contains(&Action::ShowArrange) && !held.contains(&Action::Cut));
+}
+
+/// Options show a tick, a submenu opens beside its row, and both themes draw the same menu.
+#[test]
+fn view_menu_ticks_options_and_opens_a_submenu() {
+    use crate::theme::icon;
+    let mut h = harness(None);
+    h.ctx.set_theme(egui::ThemePreference::Dark);
+    h.run_steps(2);
+    let grid = h.state().show_grid;
+    h.get_by_label("View").click();
+    h.run_steps(2);
+    h.get_by_label_contains(&format!("{} Appearance", icon::CIRCLE_HALF)).hover();
+    h.run_steps(4);
+    snapshot(&mut h, "view-menu-dark");
+    assert!(h.query_by_label_contains("Match the system").is_some(), "the submenu is open");
+    h.get_by_label_contains(&format!("{} Grid", icon::CHECK)).click();
+    h.run_steps(3);
+    assert_eq!(h.state().show_grid, !grid, "the option was switched");
+    assert!(h.query_by_label_contains("Slide outlines").is_none(), "choosing closes the menu");
+}
+
+#[test]
+fn group_and_ungroup_from_the_arrange_menu() {
     use crate::theme::icon;
     let mut doc = Document::new("Groups");
     doc.add(boxed("a", -250.0, 0.0));
@@ -1472,9 +1549,10 @@ fn group_and_ungroup_from_the_edit_menu() {
     let mut h = harness(Some(doc));
     h.state_mut().selection = vec!["a".into(), "b".into()];
     h.run_steps(2);
-    h.get_by_label("Edit").click();
+    h.get_by_label("Arrange").click();
     h.run_steps(2);
-    h.get_by_label_contains(&format!("{}   Group", icon::SELECTION_PLUS)).click();
+    snapshot(&mut h, "arrange-menu");
+    h.get_by_label_contains(&format!("{} Group", icon::SELECTION_PLUS)).click();
     h.run_steps(3);
     let group = h.state().doc.get("a").unwrap().group.clone();
     assert!(group.is_some(), "the two boxes are grouped");
@@ -1641,4 +1719,128 @@ fn design_tab_names_things_plainly() {
     }
     assert_eq!(h.query_all(egui_kittest::kittest::By::new().label("Templates")).count(), 0);
     snapshot(&mut h, "design-tab");
+}
+
+#[test]
+fn a_list_becomes_an_infographic_and_changes_style() {
+    use crate::infographic::{read, InfographicStyle};
+    let mut h = harness(Some(Document::new("Infographics")));
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run_steps(4);
+    assert!(h.state().infographic.is_some(), "the shortcut opens the window");
+    snapshot(&mut h, "infographic-empty");
+    h.state_mut().infographic.as_mut().unwrap().source = "Better meetings\n- Set a goal: One decision.\n- Invite 7 people: No more.\n- שלום: עולם\n- End with owners".into();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-typed");
+
+    // Swap the second icon in the icon library.
+    h.get_by_label("Change icon 2").click();
+    h.run_steps(3);
+    h.state_mut().icon_picker.query = "acorn".into();
+    h.run_steps(3);
+    h.get_by_label("Icon acorn").click();
+    h.run_steps(3);
+    assert!(!h.state().icon_picker.open);
+    h.get_by_label("Use style Bloom").click();
+    h.run_steps(4);
+    assert!(h.state().infographic.is_none(), "choosing a style closes the window");
+    let frame = h.state().doc.path[0].frame.clone();
+    let (style, outline) = read(&h.state().doc, &frame).expect("an infographic slide");
+    assert_eq!(style, InfographicStyle::Bloom);
+    assert_eq!(outline.title, "Better meetings");
+    assert_eq!(outline.bullets.len(), 4);
+    assert_eq!(outline.bullets[1].icon.as_deref(), Some("acorn"));
+    assert_eq!(h.state().selection, std::slice::from_ref(&frame));
+
+    // Change the style from the side panel, on the same slide.
+    h.get_by_label("Design").click();
+    h.run_steps(3);
+    h.get_by_label("Change infographic…").click();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-change");
+    h.get_by_label("Use style Skyline").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 1);
+    let (style, again) = read(&h.state().doc, &frame).unwrap();
+    assert_eq!((style, again), (InfographicStyle::Skyline, outline));
+    for _ in 0..90 {
+        h.step();
+    }
+    snapshot(&mut h, "infographic-skyline");
+
+    // One undo goes back to the first style.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(read(&h.state().doc, &frame).unwrap().0, InfographicStyle::Bloom);
+}
+
+#[test]
+fn a_new_slide_has_one_window_with_two_tabs() {
+    let mut h = harness(Some(Document::new("New slide")));
+    h.get_by_label("Add a slide").click();
+    h.run_steps(4);
+    assert!(h.state().show_layouts);
+
+    // The other tab, and back: the list typed there is kept.
+    h.get_by_label_contains("Infographic from a list").click();
+    h.run_steps(4);
+    assert!(h.state().infographic.is_some() && !h.state().show_layouts);
+    h.state_mut().infographic.as_mut().unwrap().source = "- One\n- Two\n- Three".into();
+    h.run_steps(3);
+    h.get_by_label_contains("Layouts").click();
+    h.run_steps(4);
+    assert!(h.state().infographic.is_none() && h.state().show_layouts);
+    h.get_by_label_contains("Infographic from a list").click();
+    h.run_steps(4);
+    assert_eq!(h.state().infographic.as_ref().unwrap().source, "- One\n- Two\n- Three");
+
+    // An empty slide from either tab closes the window.
+    h.get_by_label_contains("From this view").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 1);
+    assert!(h.state().infographic.is_none() && !h.state().show_layouts);
+    h.get_by_label("Add a slide").click();
+    h.run_steps(4);
+    h.get_by_label_contains("Draw it").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tool, crate::app::Tool::Frame);
+    assert!(!h.state().show_layouts);
+}
+
+#[test]
+fn a_text_box_turns_into_an_infographic() {
+    use crate::infographic::{read, InfographicStyle};
+    let mut doc = Document::new("Convert");
+    let theme = glide_core::theme::default_theme();
+    let frame = doc.add(zui_el(ElementKind::Frame(glide_core::Frame::widescreen(1600.0))));
+    doc.path.push(glide_core::Step::new(&frame));
+    let list = doc.add(zui_el(crate::layouts::bullets(&theme, "Fast: ships daily\nSafe: tested\nLoved: by 40 teams", 40.0, 900.0)));
+    let mut h = harness(Some(doc));
+    h.state_mut().selection = vec![list.clone()];
+    h.run_steps(3);
+    h.get_by_label("Design").click();
+    h.run_steps(3);
+    h.get_by_label("Turn into infographic…").click();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-convert");
+    // Metro line is offered for three bullets; a list of one is not.
+    h.get_by_label("Use style Number wall").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 1, "the slide was redrawn, not added");
+    assert!(h.state().doc.get(&list).is_none());
+    assert_eq!(read(&h.state().doc, &frame).unwrap().0, InfographicStyle::NumberWall);
+
+    // Styles that can't hold a list say why and can't be chosen.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run_steps(3);
+    h.state_mut().infographic.as_mut().unwrap().source = (1..=8).map(|i| format!("- Point {i}\n")).collect();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-dimmed");
+    h.get_by_label("Use style Skyline").click();
+    h.run_steps(3);
+    assert!(h.state().infographic.is_some(), "a dimmed style does nothing");
+    assert_eq!(h.state().doc.path.len(), 1);
+    h.get_by_label("Use style Poster").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 2);
 }

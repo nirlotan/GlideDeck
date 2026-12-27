@@ -552,7 +552,7 @@ fn hud(app: &mut GlideDeckApp, ui: &mut egui::Ui, rect: egui::Rect, now: f64) {
                         if b(ui, icon::CARET_LEFT).clicked() {
                             go = Some(-1);
                         }
-                        ui.label(RichText::new(format!("{} / {}", step + 1, n)).font(theme::semibold(13.0)).color(Color32::WHITE));
+                        ui.label(RichText::new(format!("{} / {}", step + 1, n)).font(theme::semibold(theme::BODY)).color(Color32::WHITE));
                         if b(ui, icon::CARET_RIGHT).clicked() {
                             go = Some(1);
                         }
@@ -697,9 +697,9 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
         // Top bar: title, timer, clock.
         let top = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), 54.0));
         let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(top).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        bar.label(RichText::new(format!("{}  Presenter view", icon::PRESENTATION_CHART)).font(theme::semibold(15.0)).color(ink::MUTED));
+        bar.label(RichText::new(format!("{}  Presenter view", icon::PRESENTATION_CHART)).font(theme::semibold(theme::TITLE)).color(ink::MUTED));
         bar.add_space(18.0);
-        bar.label(RichText::new(format!("Slide {} of {n}", step + 1)).font(theme::semibold(15.0)).color(ink::TEXT));
+        bar.label(RichText::new(format!("Slide {} of {n}", step + 1)).font(theme::semibold(theme::TITLE)).color(ink::TEXT));
         if builds_left.1 > 0 {
             bar.add_space(14.0);
             let text = match builds_left.0 {
@@ -707,7 +707,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
                 1 => format!("{}  1 animation to go", icon::SPARKLE),
                 k => format!("{}  {k} animations to go", icon::SPARKLE),
             };
-            bar.label(RichText::new(text).font(theme::semibold(13.5)).color(if builds_left.0 > 0 { ink::ACCENT } else { ink::MUTED }));
+            bar.label(RichText::new(text).font(theme::semibold(theme::BODY)).color(if builds_left.0 > 0 { ink::ACCENT } else { ink::MUTED }));
         }
         bar.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((h, m)) = local_clock() {
@@ -785,7 +785,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
 
         let painter = ui.painter().clone();
         let caption = |at: egui::Pos2, text: String| {
-            painter.text(at, egui::Align2::LEFT_TOP, text, theme::semibold(12.5), ink::MUTED);
+            painter.text(at, egui::Align2::LEFT_TOP, text, theme::semibold(theme::SMALL), ink::MUTED);
         };
         caption(left.min, format!("NOW  ·  {current_name}"));
         let area = egui::Rect::from_min_max(left.min + egui::vec2(0.0, 22.0), left.max);
@@ -813,7 +813,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
         if let Some(c) = blank {
             painter.rect_filled(shown, 8, c.gamma_multiply(0.92));
             let label = if c == Color32::BLACK { "Screen is black · press B to show it" } else { "Screen is white · press W to show it" };
-            painter.text(shown.center(), egui::Align2::CENTER_CENTER, label, theme::semibold(16.0), if c == Color32::BLACK { ink::MUTED } else { Color32::DARK_GRAY });
+            painter.text(shown.center(), egui::Align2::CENTER_CENTER, label, theme::semibold(theme::TITLE), if c == Color32::BLACK { ink::MUTED } else { Color32::DARK_GRAY });
         }
         painter.rect_stroke(shown, 8, egui::Stroke::new(1.0, ink::LINE), egui::StrokeKind::Outside);
         // Progress along the path.
@@ -852,7 +852,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
             }
             None => {
                 painter.rect_filled(next_rect, 8, ink::PANEL);
-                painter.text(next_rect.center(), egui::Align2::CENTER_CENTER, "End of presentation", theme::semibold(15.0), ink::MUTED);
+                painter.text(next_rect.center(), egui::Align2::CENTER_CENTER, "End of presentation", theme::semibold(theme::TITLE), ink::MUTED);
             }
         }
         painter.rect_stroke(next_rect, 8, egui::Stroke::new(1.0, ink::LINE), egui::StrokeKind::Outside);
@@ -862,7 +862,7 @@ fn presenter_ui(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &mut eframe::F
         let notes_rect = egui::Rect::from_min_max(egui::pos2(right.min.x, notes_top), right.max);
         let mut notes_ui = ui.new_child(egui::UiBuilder::new().max_rect(notes_rect).layout(egui::Layout::top_down(egui::Align::Min)));
         notes_ui.horizontal(|ui| {
-            ui.label(RichText::new("NOTES").font(theme::semibold(12.5)).color(ink::MUTED));
+            ui.label(RichText::new("NOTES").font(theme::semibold(theme::SMALL)).color(ink::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if console_button(ui, "A+", "Larger notes").clicked() {
                     clicked = Some(Click::Larger);
@@ -1016,13 +1016,13 @@ fn console_button(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
 fn wide_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(
         enabled,
-        egui::Button::new(RichText::new(label).font(theme::semibold(14.0)).color(ink::TEXT)).fill(ink::PANEL).corner_radius(8).min_size(egui::vec2(0.0, 38.0)),
+        egui::Button::new(RichText::new(label).font(theme::semibold(theme::BODY)).color(ink::TEXT)).fill(ink::PANEL).corner_radius(8).min_size(egui::vec2(0.0, 38.0)),
     )
 }
 
 fn toggle_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     let (fill, text) = if on { (ink::ACCENT, Color32::WHITE) } else { (ink::PANEL, ink::TEXT) };
-    ui.add(egui::Button::new(RichText::new(label).font(theme::semibold(14.0)).color(text)).fill(fill).corner_radius(8).min_size(egui::vec2(0.0, 38.0)))
+    ui.add(egui::Button::new(RichText::new(label).font(theme::semibold(theme::BODY)).color(text)).fill(fill).corner_radius(8).min_size(egui::vec2(0.0, 38.0)))
 }
 
 /// Renders speaker notes with a little Markdown: `#` headings, `-`/`*`

@@ -334,7 +334,7 @@ pub fn smart_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     };
     let mut open = true;
     let (mut ok, mut cancel) = (false, false);
-    egui::Window::new(RichText::new(title).font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new(title).font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
@@ -374,8 +374,8 @@ pub fn smart_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     let mut remove = None;
                     egui::Grid::new("chart-data").num_columns(3).spacing([6.0, 4.0]).show(ui, |ui| {
-                        ui.label(RichText::new("Label").size(11.5).color(p.text_muted));
-                        ui.label(RichText::new("Value").size(11.5).color(p.text_muted));
+                        ui.label(RichText::new("Label").size(theme::SMALL).color(p.text_muted));
+                        ui.label(RichText::new("Value").size(theme::SMALL).color(p.text_muted));
                         ui.end_row();
                         let n = chart.len();
                         for i in 0..n {
@@ -406,7 +406,7 @@ pub fn smart_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
             } else {
                 "The chart is a group of shapes and text: resize it by a corner, and come back here to change the numbers."
             };
-            ui.label(RichText::new(note).size(11.5).color(p.text_muted));
+            ui.label(RichText::new(note).size(theme::SMALL).color(p.text_muted));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let label = match (is_table, editing) {
@@ -415,7 +415,7 @@ pub fn smart_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     (false, false) => "Insert chart",
                     (false, true) => "Update chart",
                 };
-                ok = ui.add(egui::Button::new(RichText::new(label).color(p.on_accent).font(theme::semibold(13.0))).fill(p.accent).min_size(egui::vec2(110.0, 28.0))).clicked();
+                ok = ui.add(egui::Button::new(RichText::new(label).color(p.on_accent).font(theme::semibold(theme::BODY))).fill(p.accent).min_size(egui::vec2(110.0, 28.0))).clicked();
                 cancel = ui.button("Cancel").clicked();
             });
         });

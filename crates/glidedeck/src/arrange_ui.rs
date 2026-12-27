@@ -94,7 +94,7 @@ pub fn arrange_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let mut apply = false;
     let mut cancel = false;
     let Some(dialog) = &mut app.arrange_dialog else { return };
-    egui::Window::new(RichText::new(format!("{}  Arrange slides", icon::PATH)).font(theme::semibold(16.0)))
+    egui::Window::new(RichText::new(format!("{}  Arrange slides", icon::PATH)).font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -123,7 +123,7 @@ pub fn arrange_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                         diagram(ui.painter(), rect, kind, preview_n, cell, &opts, (p.accent, p.text));
                         let stroke = if selected { Stroke::new(2.0, p.accent) } else if resp.hovered() { Stroke::new(1.5, p.accent.gamma_multiply(0.6)) } else { Stroke::new(1.0, p.border) };
                         ui.painter().rect_stroke(rect, 10, stroke, egui::StrokeKind::Outside);
-                        ui.label(RichText::new(kind.label()).font(theme::semibold(13.0)));
+                        ui.label(RichText::new(kind.label()).font(theme::semibold(theme::BODY)));
                         if resp.on_hover_text(kind.blurb()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !selected {
                             dialog.kind = kind;
                             dialog.opts.tilt = kind.default_tilt();
@@ -154,7 +154,7 @@ pub fn arrange_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let label = RichText::new(format!("{}  Arrange {n} slides", icon::CHECK)).font(theme::semibold(14.0)).color(p.on_accent);
+                let label = RichText::new(format!("{}  Arrange {n} slides", icon::CHECK)).font(theme::semibold(theme::BODY)).color(p.on_accent);
                 if ui.add_enabled(n > 0, egui::Button::new(label).fill(p.accent).corner_radius(8).min_size(egui::vec2(0.0, 32.0))).clicked() {
                     apply = true;
                 }

@@ -14,7 +14,8 @@ the GlideDeck editor later to edit and present it, or export it to PowerPoint.
 ## Use the GlideDeck MCP tools
 
 If the `glidedeck` MCP server is connected, its tools are available: `catalog`,
-`create_presentation`, `get_presentation`, `add_slide`, `update_elements`,
+`create_presentation`, `get_presentation`, `add_slide`, `add_infographic`,
+`restyle_infographic`, `update_elements`,
 `add_text`, `add_image`, `set_theme`, `remove_slide`, `render_slide`,
 `export_pptx`, `export_pdf`, `export_html`, `import_pptx`, `arrange_slides`, `animate`,
 `auto_animate`, `set_transitions`, `set_notes`, `clear_animations`, `save_as`,
@@ -104,6 +105,14 @@ Follow this workflow:
    - `big-number` and `quote` for emphasis.
 
    Use `search_icons` for icon names.
+
+   When a slide would be a plain list of 2 to 8 points, use `add_infographic`
+   instead: `metro-line` for steps, `bloom` for equal parts, `sunrise` for one
+   theme and its points, `skyline` for growth, `folders` for topics,
+   `number-wall` for figures, `poster` for words only, `bubbles` for
+   priorities. When the points have an order but none matters more than the
+   others, use `chapters`, `chain` or `switchback`. Vary the styles within a deck. `restyle_infographic` switches
+   one later.
 6. **Make it outstanding: path, motion and builds.** This step is what makes a
    GlideDeck talk memorable instead of a slideshow. Do all three unless the
    user asks for a plain deck (see "Making it outstanding" below):

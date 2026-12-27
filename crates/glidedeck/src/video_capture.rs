@@ -265,7 +265,7 @@ fn video_footage() {
         rec.roll(&mut h, 2.2);
         for kind in ["Spiral", "Orbits", "Carousel"] {
             rec.mark(&format!("open-{kind}"));
-            rec.click_label(&mut h, "Arrange", 0.7);
+            rec.click_label(&mut h, "Arrange slides", 0.7);
             rec.roll(&mut h, 0.4);
             rec.click_label(&mut h, &format!("Arrange as {kind}"), 0.5);
             rec.roll(&mut h, 0.5);

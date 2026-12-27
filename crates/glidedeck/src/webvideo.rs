@@ -260,13 +260,13 @@ pub fn dialog(app: &mut GlideDeckApp, ctx: &egui::Context) {
             }
             ui.label(
                 egui::RichText::new("YouTube, Vimeo and Loom links, or a direct link to a video file (.mp4, .webm, .m3u8). The poster is saved with the presentation; the video streams when it plays.")
-                    .size(11.5)
+                    .size(crate::theme::SMALL)
                     .color(p.text_muted),
             );
             if glide_render::video::ytdlp_path().is_none() {
                 ui.label(
                     egui::RichText::new("YouTube, Vimeo and Loom videos play in the web page export. To play them in GlideDeck too, install yt-dlp (Windows: winget install yt-dlp · macOS: brew install yt-dlp).")
-                        .size(11.5)
+                        .size(crate::theme::SMALL)
                         .color(p.text_muted),
                 );
             }

@@ -262,14 +262,14 @@ pub fn link_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let p = theme::palette(ctx);
     let mut open = true;
     let (mut save, mut remove) = (false, false);
-    egui::Window::new(RichText::new("Link").font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new("Link").font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, -60.0))
         .show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.label(RichText::new("A click on this object in the show, the web page or PowerPoint opens the link.").size(12.0).color(p.text_muted));
+            ui.label(RichText::new("A click on this object in the show, the web page or PowerPoint opens the link.").size(theme::SMALL).color(p.text_muted));
             ui.add_space(6.0);
             let field = ui.add(egui::TextEdit::singleline(&mut app.link_dialog.text).hint_text("example.com, name@example.com, or #3 for slide 3").desired_width(f32::INFINITY));
             if std::mem::take(&mut app.link_dialog.focus) {
@@ -277,10 +277,10 @@ pub fn link_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
             }
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let preview = normalize_link(&app.link_dialog.text);
-            ui.label(RichText::new(preview.as_deref().map(describe_link).unwrap_or_else(|| "No link".into())).size(11.5).color(p.text_muted));
+            ui.label(RichText::new(preview.as_deref().map(describe_link).unwrap_or_else(|| "No link".into())).size(theme::SMALL).color(p.text_muted));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                save = ui.button(RichText::new("Save link").font(theme::semibold(12.5))).clicked() || enter;
+                save = ui.button(RichText::new("Save link").font(theme::semibold(theme::SMALL))).clicked() || enter;
                 remove = ui.button("Remove link").clicked();
             });
         });
@@ -422,7 +422,7 @@ pub fn find_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     }
     let mut open = true;
     let (mut go, mut replace, mut all): (Option<isize>, bool, bool) = (None, false, false);
-    egui::Window::new(RichText::new("Find and replace").font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new("Find and replace").font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
@@ -457,7 +457,7 @@ pub fn find_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                         (false, 0) => "No matches".to_owned(),
                         (false, n) => format!("{} of {n}", app.find.current + 1),
                     };
-                    ui.label(RichText::new(count).size(12.0).color(p.text_muted));
+                    ui.label(RichText::new(count).size(theme::SMALL).color(p.text_muted));
                 });
             });
             ui.add_space(6.0);
@@ -506,21 +506,13 @@ pub fn find_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
 // --- canvas right-click menu ------------------------------------------------------------
 
 fn item(ui: &mut egui::Ui, glyph: &str, text: &str, shortcut: Option<String>, enabled: bool) -> bool {
-    let mut b = egui::Button::new(format!("{glyph}   {text}"));
-    if let Some(sc) = shortcut {
-        b = b.shortcut_text(sc);
-    }
-    let clicked = ui.add_enabled(enabled, b).clicked();
-    if clicked {
-        ui.close();
-    }
-    clicked
+    crate::theme::menu_row(ui, glyph, text, shortcut.as_deref(), enabled).clicked()
 }
 
 /// The menu a right-click on the canvas opens: what you can do with the
 /// selection, or with the empty spot under the pointer.
 pub fn context_menu(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>) {
-    ui.set_min_width(230.0);
+    crate::theme::menu_frame(ui);
     let ctx = ui.ctx().clone();
     let sc = |s: &egui::KeyboardShortcut| Some(crate::shell::key_text(&ctx, s));
     let has_sel = !app.selection.is_empty();
@@ -537,8 +529,11 @@ pub fn context_menu(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Act
         out.push(Action::Paste);
     }
     if !has_sel {
-        ui.separator();
-        if item(ui, icon::SELECTION, "New slide from this view", sc(&SC_FRAME_VIEW), true) {
+        crate::theme::menu_separator(ui);
+        if item(ui, icon::LAYOUT, "New slide…", sc(&SC_LAYOUTS), true) {
+            out.push(Action::ShowLayouts);
+        }
+        if item(ui, icon::SELECTION, "Empty slide from this view", sc(&SC_FRAME_VIEW), true) {
             out.push(Action::FrameFromView);
         }
         if item(ui, icon::SELECTION_ALL, "Select all", sc(&SC_SELECT_ALL), true) {
@@ -555,14 +550,14 @@ pub fn context_menu(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Act
     if item(ui, icon::TRASH, "Delete", Some(crate::shell::delete_key().into()), true) {
         out.push(Action::Delete);
     }
-    ui.separator();
+    crate::theme::menu_separator(ui);
     if item(ui, icon::PAINT_BRUSH, "Copy style", sc(&SC_COPY_STYLE), true) {
         out.push(Action::CopyStyle);
     }
     if item(ui, icon::PAINT_ROLLER, "Paste style", sc(&SC_PASTE_STYLE), app.style_clip.is_some()) {
         out.push(Action::PasteStyle);
     }
-    ui.separator();
+    crate::theme::menu_separator(ui);
     if item(ui, icon::SELECTION_PLUS, "Group", sc(&SC_GROUP), can_group) {
         out.push(Action::Group);
     }
@@ -575,7 +570,18 @@ pub fn context_menu(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Act
     if item(ui, icon::ARROW_LINE_DOWN, "Send to back", sc(&SC_BACK), true) {
         out.push(Action::SendToBack);
     }
-    ui.separator();
+    crate::theme::menu_separator(ui);
+    if crate::infographic_ui::selected_infographic(app).is_some() {
+        if item(ui, icon::SPARKLE, "Change infographic…", None, true) {
+            out.push(Action::EditInfographic);
+        }
+        crate::theme::menu_separator(ui);
+    } else if crate::infographic_ui::selected_list(app).is_some() {
+        if item(ui, icon::SPARKLE, "Turn into infographic…", None, true) {
+            out.push(Action::EditInfographic);
+        }
+        crate::theme::menu_separator(ui);
+    }
     let linked = app.selection.first().and_then(|id| app.doc.get(id)).is_some_and(|e| e.link.is_some());
     if item(ui, icon::LINK, if linked { "Edit link…" } else { "Add link…" }, None, true) {
         out.push(Action::EditLink);

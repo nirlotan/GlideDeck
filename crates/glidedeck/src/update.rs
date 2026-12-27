@@ -656,7 +656,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     }
                 });
                 ui.add_space(4.0);
-                ui.label(RichText::new("Free and open source. If it saves you time, consider supporting it.").size(11.5).color(p.text_muted));
+                ui.label(RichText::new("Free and open source. If it saves you time, consider supporting it.").size(theme::SMALL).color(p.text_muted));
                 ui.add_space(10.0);
             });
             ui.separator();
@@ -676,7 +676,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     check = ui.small_button("Check again").clicked();
                 }
                 UpdateState::Available { version, notes_url, asset } => {
-                    ui.label(RichText::new(format!("{}  GlideDeck {version} is available.", icon::GIFT)).font(theme::semibold(14.0)));
+                    ui.label(RichText::new(format!("{}  GlideDeck {version} is available.", icon::GIFT)).font(theme::semibold(theme::BODY)));
                     let in_place = can_update_in_place();
                     ui.horizontal(|ui| {
                         match (asset, &in_place) {
@@ -701,7 +701,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                         }
                     });
                     if let (Some(_), Err(why)) = (asset, &in_place) {
-                        ui.label(RichText::new(format!("{why}, so this update installs with the installer.")).size(11.5).color(p.text_muted));
+                        ui.label(RichText::new(format!("{why}, so this update installs with the installer.")).size(theme::SMALL).color(p.text_muted));
                     }
                 }
                 UpdateState::Preparing { version, step } => {
@@ -711,7 +711,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     });
                 }
                 UpdateState::Ready { version, .. } => {
-                    ui.label(RichText::new(format!("{}  GlideDeck {version} is ready.", icon::CHECK_CIRCLE)).font(theme::semibold(14.0)).color(p.accent));
+                    ui.label(RichText::new(format!("{}  GlideDeck {version} is ready.", icon::CHECK_CIRCLE)).font(theme::semibold(theme::BODY)).color(p.accent));
                     ui.horizontal(|ui| {
                         restart = ui
                             .add(egui::Button::new(RichText::new(format!("{}  Restart GlideDeck", icon::ROCKET_LAUNCH)).color(p.on_accent)).fill(p.accent))
@@ -723,7 +723,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                         } else {
                             "GlideDeck closes, Windows installs the new version and opens it. You'll be asked about unsaved work first, and Windows asks once for permission to install."
                         })
-                        .size(11.5)
+                        .size(theme::SMALL)
                         .color(p.text_muted),
                     );
                 }
@@ -750,7 +750,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                         } else {
                             "The installer upgrades this version in place. Save your work first: GlideDeck closes when it starts."
                         })
-                        .size(11.5)
+                        .size(theme::SMALL)
                         .color(p.text_muted),
                     );
                 }
@@ -765,7 +765,7 @@ pub fn about_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 }
             }
             ui.add_space(4.0);
-            ui.label(RichText::new("GlideDeck only goes online when you check for updates.").size(11.0).color(p.text_muted));
+            ui.label(RichText::new("GlideDeck only goes online when you check for updates.").size(theme::CAPTION).color(p.text_muted));
         });
     if check {
         app.updater.check(ctx);

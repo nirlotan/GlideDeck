@@ -95,6 +95,17 @@ fn size_row(ui: &mut egui::Ui, w: &mut f64, h: &mut f64) {
     ui.end_row();
 }
 
+/// What the selection can do with infographics: card title, button and note.
+fn infographic_offer(app: &GlideDeckApp) -> Option<(&'static str, &'static str, &'static str)> {
+    if crate::infographic_ui::selected_infographic(app).is_some() {
+        Some(("Infographic", "Change infographic…", "Switch the style or edit the list. Changes made on the slide are kept."))
+    } else if crate::infographic_ui::selected_list(app).is_some() {
+        Some(("List", "Turn into infographic…", "Shows these lines as shapes, icons and big type."))
+    } else {
+        None
+    }
+}
+
 /// Property cards for the selection (the top of the Design tab).
 pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     let p = theme::palette(ui.ctx());
@@ -104,9 +115,9 @@ pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut 
         many => format!("{} objects", many.len()),
     };
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Selection").font(theme::semibold(14.0)));
+        ui.label(RichText::new("Selection").font(theme::semibold(theme::BODY)));
         egui::Frame::new().fill(p.accent_soft).corner_radius(6).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
-            ui.label(RichText::new(chip).size(11.5).color(p.accent));
+            ui.label(RichText::new(chip).size(theme::SMALL).color(p.accent));
         });
     });
     ui.add_space(6.0);
@@ -116,7 +127,15 @@ pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut 
             if crate::shell::wide_button(ui, icon::TABLE, what.edit_label(), true, true).clicked() {
                 actions.push(Action::EditSmart);
             }
-            ui.label(RichText::new("Double-click a part to change just that part.").size(11.5).color(p.text_muted));
+            ui.label(RichText::new("Double-click a part to change just that part.").size(theme::SMALL).color(p.text_muted));
+        });
+    }
+    if let Some((title, button, note)) = infographic_offer(app) {
+        card(ui, title, |ui| {
+            if crate::shell::wide_button(ui, icon::SPARKLE, button, true, true).clicked() {
+                actions.push(Action::EditInfographic);
+            }
+            ui.label(RichText::new(note).size(theme::SMALL).color(p.text_muted));
         });
     }
     if app.selection.len() == 1 {
@@ -167,7 +186,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                     ui.horizontal(|ui| match &el.link {
                         Some(link) => {
                             let short: String = link.trim_start_matches("https://").chars().take(26).collect();
-                            ui.label(RichText::new(short).size(11.5).color(p.accent)).on_hover_text(crate::edit_tools::describe_link(link));
+                            ui.label(RichText::new(short).size(theme::SMALL).color(p.accent)).on_hover_text(crate::edit_tools::describe_link(link));
                             edit_link |= ui.small_button("Edit…").clicked();
                         }
                         None => {
@@ -178,17 +197,17 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                 }
             });
             if let Some((_, false, _)) = &file {
-                ui.label(RichText::new(format!("{}  The file is missing", icon::WARNING)).size(11.5).color(p.danger));
+                ui.label(RichText::new(format!("{}  The file is missing", icon::WARNING)).size(theme::SMALL).color(p.danger));
             }
             // Details that only matter for scripting and troubleshooting.
-            egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).color(p.text_muted)).id_salt("object-advanced").default_open(false).show(ui, |ui| {
+            egui::CollapsingHeader::new(RichText::new("Advanced").size(theme::SMALL).color(p.text_muted)).id_salt("object-advanced").default_open(false).show(ui, |ui| {
                 grid(ui, "object-advanced-grid", |ui| {
                     label(ui, "Id");
-                    ui.label(RichText::new(&el.id).monospace().size(11.5).color(p.text_muted));
+                    ui.label(RichText::new(&el.id).monospace().size(theme::SMALL).color(p.text_muted));
                     ui.end_row();
                     if let Some((path, exists, resolved)) = &file {
                         label(ui, "File");
-                        ui.label(RichText::new(path).monospace().size(11.0).color(if *exists { p.text_muted } else { p.danger })).on_hover_text(resolved);
+                        ui.label(RichText::new(path).monospace().size(theme::CAPTION).color(if *exists { p.text_muted } else { p.danger })).on_hover_text(resolved);
                         ui.end_row();
                     }
                 });
@@ -294,7 +313,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                     } else {
                         "Visible in the editor, the show and the PowerPoint export."
                     })
-                    .size(11.5)
+                    .size(theme::SMALL)
                     .color(p.text_muted),
                 );
                 ui.add_space(4.0);
@@ -330,7 +349,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                 }
                 ui.label(
                     RichText::new(format!("{}  Double-click the text on the canvas (or press Enter) to edit it in place.", icon::CURSOR_TEXT))
-                        .size(11.5)
+                        .size(theme::SMALL)
                         .color(p.text_muted),
                 );
                 ui.add_space(4.0);
@@ -442,7 +461,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                             .color(egui::Color32::from_rgb(ic.color.r(), ic.color.g(), ic.color.b())),
                     );
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(&ic.name).font(theme::semibold(13.0)));
+                        ui.label(RichText::new(&ic.name).font(theme::semibold(theme::BODY)));
                         if ui.button(format!("{}  Change icon…", icon::SHAPES)).clicked() {
                             change_icon = true;
                         }
@@ -468,7 +487,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                 grid(ui, "svg", |ui| {
                     size_row(ui, &mut m.width, &mut m.height);
                 });
-                ui.label(RichText::new("Rendered as true vectors — crisp at any zoom, exported to PowerPoint as SVG.").size(11.5).color(p.text_muted));
+                ui.label(RichText::new("Rendered as true vectors — crisp at any zoom, exported to PowerPoint as SVG.").size(theme::SMALL).color(p.text_muted));
             }),
             ElementKind::Video(m) => card(ui, if m.url.is_some() { "Web video" } else { "Video" }, |ui| {
                 video_status = Some(m.clone());
@@ -477,7 +496,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                         label(ui, "Video");
                         ui.horizontal(|ui| {
                             let short: String = url.trim_start_matches("https://").trim_start_matches("www.").chars().take(34).collect();
-                            ui.label(RichText::new(short).monospace().size(11.0).color(p.text_muted)).on_hover_text(url);
+                            ui.label(RichText::new(short).monospace().size(theme::CAPTION).color(p.text_muted)).on_hover_text(url);
                             if ui.small_button(icon::ARROW_SQUARE_OUT).on_hover_text("Open in the browser").clicked() {
                                 crate::webvideo::open_in_browser(url);
                             }
@@ -530,13 +549,13 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                 if l.from.is_some() || l.to.is_some() {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(format!("{}  Connected: it follows the objects at its ends.", icon::LINK)).size(11.5).color(p.text_muted));
+                        ui.label(RichText::new(format!("{}  Connected: it follows the objects at its ends.", icon::LINK)).size(theme::SMALL).color(p.text_muted));
                         if ui.small_button("Detach").clicked() {
                             (l.from, l.to) = (None, None);
                         }
                     });
                 } else {
-                    ui.label(RichText::new("Drag an end onto an object to connect the line to it.").size(11.5).color(p.text_muted));
+                    ui.label(RichText::new("Drag an end onto an object to connect the line to it.").size(theme::SMALL).color(p.text_muted));
                 }
             }),
             ElementKind::Audio(m) => card(ui, "Sound clip", |ui| {
@@ -553,7 +572,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
                     });
                     ui.end_row();
                 });
-                ui.label(RichText::new("The speaker tile shows in the editor and the show. Hide the object to play the sound without it.").size(11.5).color(p.text_muted));
+                ui.label(RichText::new("The speaker tile shows in the editor and the show. Hide the object to play the sound without it.").size(theme::SMALL).color(p.text_muted));
             }),
         }
 
@@ -659,13 +678,13 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
             }
             glide_render::VideoStatus::Unavailable(reason) if m.url.is_some() => {
                 ui.label(RichText::new(format!("{}  {reason}", icon::WARNING)).color(p.danger));
-                ui.label(RichText::new("It still plays in the web page export (Share → Web page), and clicking it opens it in the browser.").size(11.5).color(p.text_muted));
+                ui.label(RichText::new("It still plays in the web page export (Share → Web page), and clicking it opens it in the browser.").size(theme::SMALL).color(p.text_muted));
             }
             glide_render::VideoStatus::Unavailable(reason) => {
                 ui.label(RichText::new(format!("{}  {reason}", icon::WARNING)).color(p.danger));
                 ui.label(
                     RichText::new("GlideDeck plays video with a locally installed FFmpeg. Windows: winget install Gyan.FFmpeg · macOS: brew install ffmpeg — then restart GlideDeck.")
-                        .size(11.5)
+                        .size(theme::SMALL)
                         .color(p.text_muted),
                 );
             }
@@ -674,6 +693,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
     if change_icon {
         app.icon_picker.open = true;
         app.icon_picker.replace = Some(id.clone());
+        app.icon_picker.bullet = None;
     }
 
     // Whole-box text formatting (while editing in place, the floating bar does this).
@@ -742,7 +762,7 @@ fn weight_name(w: u16) -> &'static str {
 pub fn layers(app: &mut GlideDeckApp, ui: &mut egui::Ui) {
     let p = theme::palette(ui.ctx());
     let multi = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-    egui::CollapsingHeader::new(RichText::new(format!("{}  Layers", icon::STACK)).font(theme::semibold(13.0)))
+    egui::CollapsingHeader::new(RichText::new(format!("{}  Layers", icon::STACK)).font(theme::semibold(theme::BODY)))
         .default_open(false)
         .show(ui, |ui| {
             let mut frame_to = None;
@@ -779,7 +799,7 @@ pub fn layers(app: &mut GlideDeckApp, ui: &mut egui::Ui) {
                         frame_to = Some(el.id.clone());
                     }
                     let eye = if el.hidden { icon::EYE_SLASH } else { icon::EYE };
-                    if ui.add(egui::Button::new(RichText::new(eye).size(13.0).color(p.text_muted)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(eye).size(theme::BODY).color(p.text_muted)).frame(false)).clicked() {
                         toggle_hidden = Some(el.id.clone());
                     }
                 });

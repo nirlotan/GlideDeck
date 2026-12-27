@@ -51,6 +51,12 @@ impl Theme {
         relative_luminance(self.background) < 0.2
     }
 
+    /// The first accent for large text on the background, or the heading color
+    /// where that accent is too faint to read.
+    pub fn accent_text(&self) -> Color {
+        if contrast_ratio(self.accents[0], self.background) >= 3.0 { self.accents[0] } else { self.heading }
+    }
+
     pub fn role_color(&self, role: TextRole) -> Color {
         match role {
             TextRole::Title | TextRole::Heading | TextRole::Quote => self.heading,
@@ -158,48 +164,107 @@ fn remap(color: &mut Color, old: &[Color; 9], new: &[Color; 9]) {
     }
 }
 
+/// The solid color of a shape or icon.
+fn solid_fill(kind: &ElementKind) -> Option<Color> {
+    match kind {
+        ElementKind::Rect(r) => r.fill,
+        ElementKind::Ellipse(e) => e.fill,
+        ElementKind::Icon(i) => Some(i.color),
+        _ => None,
+    }
+}
+
+/// Labels and icons drawn in [`ink_on`] the theme-colored shape beneath them,
+/// as (label, shape) indices. Their ink has to be chosen again when the
+/// shape's color changes.
+fn inked_labels(doc: &Document, slots: &[Color; 9]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for (i, el) in doc.elements.iter().enumerate() {
+        let color = match &el.kind {
+            ElementKind::Text(t) => t.color,
+            ElementKind::Icon(icon) => icon.color,
+            _ => continue,
+        };
+        if !same_rgb(color, Color::WHITE) && !same_rgb(color, DARK_INK) {
+            continue;
+        }
+        let p = el.transform.position();
+        let below = doc.elements[..i].iter().enumerate().rev().find(|(_, s)| {
+            !s.hidden
+                && solid_fill(&s.kind).is_some_and(|f| f.a() == 0xFF && !same_rgb(f, color))
+                && s.kind.intrinsic_size().is_some_and(|size| s.hit_test(p, size, 0.0))
+        });
+        // Only accent and heading fills: on the background or a card, text follows its own slot.
+        if let Some((j, fill)) = below.and_then(|(j, s)| solid_fill(&s.kind).map(|f| (j, f)))
+            && [2, 5, 6, 7, 8].iter().any(|k| same_rgb(slots[*k], fill))
+            && same_rgb(ink_on(fill), color)
+        {
+            out.push((i, j));
+        }
+    }
+    out
+}
+
+/// The slots with the accents ahead of the text colors.
+fn accents_first(s: &[Color; 9]) -> [Color; 9] {
+    [s[5], s[6], s[7], s[8], s[0], s[1], s[2], s[3], s[4]]
+}
+
 /// Restyles a document with `theme`.
 pub fn apply_theme(doc: &mut Document, theme: &Theme) {
     let old = doc.theme.clone().unwrap_or_else(default_theme);
     let (os, ns) = (old.slots(), theme.slots());
+    let inked = inked_labels(doc, &os);
     let fix = |c: &mut Color| remap(c, &os, &ns);
-    let fix_opt = |c: &mut Option<Color>| {
+    // Shapes: a theme may use one color for text and an accent (Mono does), and
+    // on a shape that color is the accent.
+    let (shape_old, shape_new) = (accents_first(&os), accents_first(&ns));
+    let paint = |c: &mut Color| remap(c, &shape_old, &shape_new);
+    let paint_opt = |c: &mut Option<Color>| {
         if let Some(c) = c {
-            remap(c, &os, &ns);
+            paint(c);
         }
     };
     for el in &mut doc.elements {
         match &mut el.kind {
             ElementKind::Rect(r) => {
-                fix_opt(&mut r.fill);
+                paint_opt(&mut r.fill);
                 if let Some(g) = &mut r.gradient {
-                    fix(&mut g.to);
+                    paint(&mut g.to);
                 }
                 if let Some(s) = &mut r.stroke {
-                    fix(&mut s.color);
+                    paint(&mut s.color);
                 }
             }
             ElementKind::Ellipse(e) => {
-                fix_opt(&mut e.fill);
+                paint_opt(&mut e.fill);
                 if let Some(g) = &mut e.gradient {
-                    fix(&mut g.to);
+                    paint(&mut g.to);
                 }
                 if let Some(s) = &mut e.stroke {
-                    fix(&mut s.color);
+                    paint(&mut s.color);
                 }
             }
             ElementKind::Frame(f) => {
-                fix_opt(&mut f.fill);
+                paint_opt(&mut f.fill);
                 if let Some(s) = &mut f.border {
-                    fix(&mut s.color);
+                    paint(&mut s.color);
                 }
             }
-            ElementKind::Icon(i) => fix(&mut i.color),
+            ElementKind::Icon(i) => paint(&mut i.color),
             ElementKind::Text(t) => match t.role {
                 Some(role) => {
-                    let alpha = t.color.a();
-                    let n = theme.role_color(role);
-                    t.color = Color::rgba(n.r(), n.g(), n.b(), alpha);
+                    // A big number or label in an accent color keeps that accent.
+                    let accented = !same_rgb(t.color, old.role_color(role)) && old.accents.iter().any(|a| same_rgb(*a, t.color));
+                    if accented {
+                        paint(&mut t.color);
+                    }
+                    // Not every theme's accents are strong enough for text.
+                    if !accented || contrast_ratio(t.color, theme.background) < 3.0 {
+                        let alpha = t.color.a();
+                        let n = theme.role_color(role);
+                        t.color = Color::rgba(n.r(), n.g(), n.b(), alpha);
+                    }
                     t.font_family = theme.role_font(role).to_owned();
                 }
                 None => {
@@ -211,8 +276,17 @@ pub fn apply_theme(doc: &mut Document, theme: &Theme) {
                     }
                 }
             },
-            ElementKind::Line(l) => fix(&mut l.color),
+            ElementKind::Line(l) => paint(&mut l.color),
             ElementKind::Image(_) | ElementKind::Svg(_) | ElementKind::Video(_) | ElementKind::Audio(_) => {}
+        }
+    }
+    for (label, shape) in inked {
+        let Some(fill) = solid_fill(&doc.elements[shape].kind) else { continue };
+        let ink = ink_on(fill);
+        match &mut doc.elements[label].kind {
+            ElementKind::Text(t) => t.color = Color::rgba(ink.r(), ink.g(), ink.b(), t.color.a()),
+            ElementKind::Icon(i) => i.color = Color::rgba(ink.r(), ink.g(), ink.b(), i.color.a()),
+            _ => {}
         }
     }
     doc.background = theme.background;
@@ -235,10 +309,13 @@ pub fn contrast_ratio(a: Color, b: Color) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+/// The dark choice of [`ink_on`].
+const DARK_INK: Color = Color::rgb(0x14, 0x11, 0x0A);
+
 /// Text color for a label that sits on `bg`: white where it reads well
 /// enough, a near-black ink on light fills such as a signal yellow.
 pub fn ink_on(bg: Color) -> Color {
-    if contrast_ratio(Color::WHITE, bg) >= 3.0 { Color::WHITE } else { Color::rgb(0x14, 0x11, 0x0A) }
+    if contrast_ratio(Color::WHITE, bg) >= 3.0 { Color::WHITE } else { DARK_INK }
 }
 
 /// Blends `top` (with its alpha) over an opaque `bottom`.
@@ -276,6 +353,37 @@ mod tests {
         assert_eq!(r.fill, Some(custom), "hand-picked colors are preserved");
         assert_eq!(doc.background, midnight.background);
         assert_eq!(doc.background_to, midnight.background_to);
+    }
+
+    #[test]
+    fn labels_on_colored_shapes_stay_readable_in_every_theme() {
+        let themes = builtin_themes();
+        for from in &themes {
+            for to in &themes {
+                let mut doc = Document::new("t");
+                doc.theme = Some(from.clone());
+                for (i, fill) in from.accents.into_iter().chain([from.heading]).enumerate() {
+                    let at = crate::Transform { x: i as f64 * 500.0, ..Default::default() };
+                    let shape = RectShape { width: 400.0, height: 200.0, fill: Some(fill), ..Default::default() };
+                    doc.add(Element::new(ElementKind::Rect(shape)).with_transform(at));
+                    let mut label = from.text_style(if i % 2 == 0 { TextRole::Heading } else { TextRole::Body });
+                    label.color = ink_on(fill);
+                    doc.add(Element::new(ElementKind::Text(label)).with_transform(at));
+                }
+                let mut number = from.text_style(TextRole::Title);
+                number.color = from.accents[0];
+                doc.add(Element::new(ElementKind::Text(number)).with_transform(crate::Transform { y: 900.0, ..Default::default() }));
+                apply_theme(&mut doc, to);
+                for pair in doc.elements.as_chunks::<2>().0 {
+                    let (ElementKind::Rect(r), ElementKind::Text(t)) = (&pair[0].kind, &pair[1].kind) else { panic!() };
+                    let ratio = contrast_ratio(t.color, r.fill.unwrap());
+                    assert!(ratio >= 3.0, "{} → {}: {ratio:.1}", from.name, to.name);
+                }
+                let Some(ElementKind::Text(n)) = doc.elements.last().map(|e| &e.kind) else { panic!() };
+                // Mono uses one color for body text and its first accent.
+                assert!(same_rgb(n.color, to.accent_text()), "{} → {}: an accent number keeps its accent", from.name, to.name);
+            }
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::app::*;
 use crate::design::AlignOp;
-use crate::theme::icon;
+use crate::theme::{self, icon};
 use eframe::egui::{self, KeyboardShortcut, ThemePreference};
 use glide_core::TextRole;
 
@@ -50,7 +50,7 @@ fn letter(glyph: &'static str, label: &str, key: &'static str, action: Action) -
 }
 
 fn check(label: &str, key: Option<KeyHint>, on: bool, action: Action) -> Item {
-    Item::Command { glyph: if on { icon::CHECK_SQUARE } else { icon::SQUARE }, label: label.to_owned(), key, enabled: true, checked: Some(on), action }
+    Item::Command { glyph: icon::CHECK, label: label.to_owned(), key, enabled: true, checked: Some(on), action }
 }
 
 pub const ALIGN_OPS: [(&str, &str, AlignOp); 8] = [
@@ -146,22 +146,9 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
         cmd(icon::PAINT_BRUSH, "Copy style", Some(SC_COPY_STYLE), has_sel, Action::CopyStyle),
         cmd(icon::PAINT_ROLLER, "Paste style", Some(SC_PASTE_STYLE), has_sel && app.style_clip.is_some(), Action::PasteStyle),
         Item::Separator,
-        cmd(icon::SELECTION_PLUS, "Group", Some(SC_GROUP), can_group, Action::Group),
-        cmd(icon::SELECTION_SLASH, "Ungroup", Some(SC_UNGROUP), can_ungroup, Action::Ungroup),
-        cmd(icon::ARROW_LINE_UP, "Bring to front", Some(SC_FRONT), has_sel, Action::BringToFront),
-        cmd(icon::ARROW_LINE_DOWN, "Send to back", Some(SC_BACK), has_sel, Action::SendToBack),
-        Item::Submenu {
-            glyph: icon::ALIGN_LEFT,
-            label: "Align and distribute".into(),
-            items: ALIGN_OPS.iter().map(|(glyph, name, op)| cmd(glyph, name, None, align_enabled(*op, n), Action::Align(*op))).collect(),
-        },
-        Item::Separator,
         cmd(icon::MAGNIFYING_GLASS, "Find and replace…", Some(SC_FIND), true, Action::ShowFind),
         cmd(icon::TEXT_AA, "Check spelling…", Some(SC_SPELLING), crate::spell::available(), Action::CheckSpelling),
         cmd(icon::LINK, if linked { "Edit link…" } else { "Add link…" }, Some(SC_LINK), has_sel, Action::EditLink),
-        Item::Separator,
-        cmd(icon::PATH, "Arrange slides…", None, has_slides, Action::ShowArrange),
-        cmd(icon::SEAL_CHECK, "Design check", None, true, Action::ToggleDesignCheck),
     ];
     if !native {
         edit.push(Item::Separator);
@@ -169,20 +156,27 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
     }
 
     let insert = vec![
-        letter(icon::FRAME_CORNERS, "Slide (draw one)", "F", Action::SetTool(Tool::Frame)),
-        cmd(icon::SELECTION, "Slide from this view", Some(SC_FRAME_VIEW), true, Action::FrameFromView),
-        cmd(icon::LAYOUT, "Slide layout…", Some(SC_LAYOUTS), true, Action::ShowLayouts),
+        cmd(icon::LAYOUT, "New slide…", Some(SC_LAYOUTS), true, Action::ShowLayouts),
+        cmd(icon::SPARKLE, "New infographic from a list…", Some(SC_INFOGRAPHIC), true, Action::ShowInfographic),
+        cmd(icon::SELECTION, "Empty slide from this view", Some(SC_FRAME_VIEW), true, Action::FrameFromView),
+        letter(icon::FRAME_CORNERS, "Empty slide (draw it)", "F", Action::SetTool(Tool::Frame)),
         Item::Separator,
         cmd(icon::TEXT_H_ONE, TextRole::Title.label(), None, true, Action::InsertText(TextRole::Title)),
         cmd(icon::TEXT_H_TWO, TextRole::Heading.label(), None, true, Action::InsertText(TextRole::Heading)),
         cmd(icon::PARAGRAPH, TextRole::Body.label(), None, true, Action::InsertText(TextRole::Body)),
         letter(icon::TEXT_T, "Text box", "T", Action::SetTool(Tool::Text)),
         Item::Separator,
-        letter(icon::SQUARE, "Rectangle shape", "R", Action::SetTool(Tool::Rect)),
-        letter(icon::CIRCLE, "Ellipse shape", "O", Action::SetTool(Tool::Ellipse)),
-        letter(icon::LINE_SEGMENT, "Line", "L", Action::SetTool(Tool::Line)),
-        letter(icon::ARROW_UP_RIGHT, "Arrow or connector", "A", Action::SetTool(Tool::Arrow)),
-        cmd(icon::SHAPES, "Icon…", Some(SC_ICONS), true, Action::ShowIcons),
+        Item::Submenu {
+            glyph: icon::SHAPES,
+            label: "Shape".into(),
+            items: vec![
+                letter(icon::SQUARE, "Rectangle", "R", Action::SetTool(Tool::Rect)),
+                letter(icon::CIRCLE, "Ellipse", "O", Action::SetTool(Tool::Ellipse)),
+                letter(icon::LINE_SEGMENT, "Line", "L", Action::SetTool(Tool::Line)),
+                letter(icon::ARROW_UP_RIGHT, "Arrow or connector", "A", Action::SetTool(Tool::Arrow)),
+            ],
+        },
+        cmd(icon::SMILEY, "Icon…", Some(SC_ICONS), true, Action::ShowIcons),
         Item::Separator,
         cmd(icon::TABLE, "Table…", None, true, Action::InsertTable),
         cmd(icon::CHART_BAR, "Chart…", None, true, Action::InsertChart),
@@ -191,6 +185,23 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
         cmd(icon::FILM_STRIP, "Video file…", None, true, Action::InsertVideo),
         cmd(icon::YOUTUBE_LOGO, "Web video (YouTube, Vimeo, Loom)…", None, true, Action::InsertWebVideo),
         cmd(icon::SPEAKER_HIGH, "Sound clip…", None, true, Action::InsertAudio),
+    ];
+
+    // What is done to objects once they are on the canvas, and to the slides as a whole.
+    let arrange = vec![
+        cmd(icon::SELECTION_PLUS, "Group", Some(SC_GROUP), can_group, Action::Group),
+        cmd(icon::SELECTION_SLASH, "Ungroup", Some(SC_UNGROUP), can_ungroup, Action::Ungroup),
+        Item::Separator,
+        cmd(icon::ARROW_LINE_UP, "Bring to front", Some(SC_FRONT), has_sel, Action::BringToFront),
+        cmd(icon::ARROW_LINE_DOWN, "Send to back", Some(SC_BACK), has_sel, Action::SendToBack),
+        Item::Separator,
+        Item::Submenu {
+            glyph: icon::ALIGN_LEFT,
+            label: "Align and distribute".into(),
+            items: ALIGN_OPS.iter().map(|(glyph, name, op)| cmd(glyph, name, None, align_enabled(*op, n), Action::Align(*op))).collect(),
+        },
+        Item::Separator,
+        cmd(icon::PATH, "Arrange slides…", None, has_slides, Action::ShowArrange),
     ];
 
     let pref = ctx.options(|o| o.theme_preference);
@@ -209,6 +220,7 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
         Item::Separator,
         check("Path strip", None, app.show_slides, Action::ToggleSlides),
         check("Side panel", None, app.show_inspector, Action::ToggleInspector),
+        check("Design check", None, app.design_check.open, Action::ToggleDesignCheck),
         Item::Separator,
         Item::Submenu { glyph: icon::CIRCLE_HALF, label: "Appearance".into(), items: appearance },
     ];
@@ -223,7 +235,13 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
         help.push(cmd(icon::INFO, "About GlideDeck", None, true, Action::ShowAbout));
     }
 
-    let mut all = vec![Menu { title: "File", items: file }, Menu { title: "Edit", items: edit }, Menu { title: "Insert", items: insert }, Menu { title: "View", items: view }];
+    let mut all = vec![
+        Menu { title: "File", items: file },
+        Menu { title: "Edit", items: edit },
+        Menu { title: "Insert", items: insert },
+        Menu { title: "Arrange", items: arrange },
+        Menu { title: "View", items: view },
+    ];
     if native {
         all.push(Menu { title: "Present", items: present_items(has_slides) });
     }
@@ -234,27 +252,23 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
 /// Shows menu items inside an open egui menu; chosen commands go to `out`.
 pub fn show_items(ui: &mut egui::Ui, items: &[Item], out: &mut Vec<Action>) {
     let ctx = ui.ctx().clone();
+    theme::menu_frame(ui);
     for item in items {
         match item {
-            Item::Separator => {
-                ui.separator();
-            }
-            Item::Submenu { glyph, label, items } => {
-                ui.menu_button(format!("{glyph}   {label}"), |ui| {
-                    ui.set_min_width(250.0);
-                    show_items(ui, items, out);
-                });
-            }
-            Item::Command { glyph, label, key, enabled, action, .. } => {
-                let mut b = egui::Button::new(format!("{glyph}   {label}"));
-                match key {
-                    Some(KeyHint::Shortcut(s)) => b = b.shortcut_text(crate::shell::key_text(&ctx, s)),
-                    Some(KeyHint::Text(t)) => b = b.shortcut_text(*t),
-                    None => {}
-                }
-                if ui.add_enabled(*enabled, b).clicked() {
+            Item::Separator => theme::menu_separator(ui),
+            Item::Submenu { glyph, label, items } => theme::menu_submenu(ui, glyph, label, |ui| show_items(ui, items, out)),
+            Item::Command { glyph, label, key, enabled, checked, action } => {
+                let key = match key {
+                    Some(KeyHint::Shortcut(s)) => Some(crate::shell::key_text(&ctx, s)),
+                    Some(KeyHint::Text(t)) => Some((*t).to_owned()),
+                    None => None,
+                };
+                let chosen = match checked {
+                    Some(on) => theme::menu_check(ui, label, key.as_deref(), *on),
+                    None => theme::menu_row(ui, glyph, label, key.as_deref(), *enabled),
+                };
+                if chosen.clicked() {
                     out.push(action.clone());
-                    ui.close();
                 }
             }
         }

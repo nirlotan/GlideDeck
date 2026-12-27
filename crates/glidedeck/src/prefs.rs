@@ -95,7 +95,7 @@ pub fn preferences_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let p = theme::palette(ctx);
     let mut open = true;
     let mut actions = Vec::new();
-    egui::Window::new(RichText::new(window_name()).font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new(window_name()).font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
@@ -103,7 +103,7 @@ pub fn preferences_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.set_width(400.0);
             let note = |ui: &mut egui::Ui, text: &str| {
-                ui.label(RichText::new(text).size(11.5).color(p.text_muted));
+                ui.label(RichText::new(text).size(theme::SMALL).color(p.text_muted));
             };
             theme::caption(ui, "Saving");
             let mut autosave = app.autosave.enabled;
@@ -182,7 +182,7 @@ enum Spot {
 
 const TOUR: [(Spot, &str, &str); 6] = [
     (Spot::Whole, "Welcome to GlideDeck", "Your presentation is one big canvas. Slides are frames on it, and the show flies a camera from one frame to the next."),
-    (Spot::Rail, "Draw with the tools", "Pick a tool and drag on the canvas: slides, text, boxes, lines and arrows. Pictures, icons and video are here too."),
+    (Spot::Rail, "Add slides and objects", "Slide opens ready-made layouts, and turns a list you type into an infographic. Pick text, a box, a line or an arrow and drag on the canvas to draw it."),
     (Spot::Canvas, "Move around", "Scroll to zoom and hold Space while dragging to pan. Right-click an object, or the empty canvas, for the things you can do there."),
     (Spot::Strip, "The path", "The strip lists your slides in the order the show visits them. Drag one to change the order, click one to go there."),
     (Spot::Side, "Slide, Design, Animate", "Camera moves and speaker notes for the slide, colors and sizes for what you selected, and animations inside a slide."),
@@ -234,14 +234,14 @@ pub fn tour(app: &mut GlideDeckApp, ctx: &egui::Context) {
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 ui.set_width(330.0);
-                ui.label(RichText::new(format!("{} of {}", step + 1, TOUR.len())).size(11.0).color(p.text_muted));
-                ui.label(RichText::new(title).font(theme::semibold(16.0)));
+                ui.label(RichText::new(format!("{} of {}", step + 1, TOUR.len())).size(theme::CAPTION).color(p.text_muted));
+                ui.label(RichText::new(title).font(theme::semibold(theme::TITLE)));
                 ui.add_space(4.0);
-                ui.label(RichText::new(body).size(13.0));
+                ui.label(RichText::new(body).size(theme::BODY));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     let last = step + 1 == TOUR.len();
-                    let go = egui::Button::new(RichText::new(if last { "Done" } else { "Next" }).color(p.on_accent).font(theme::semibold(13.0))).fill(p.accent).min_size(egui::vec2(72.0, 28.0));
+                    let go = egui::Button::new(RichText::new(if last { "Done" } else { "Next" }).color(p.on_accent).font(theme::semibold(theme::BODY))).fill(p.accent).min_size(egui::vec2(72.0, 28.0));
                     if ui.add(go).clicked() {
                         if last { done = true } else { next = true }
                     }
@@ -250,7 +250,7 @@ pub fn tour(app: &mut GlideDeckApp, ctx: &egui::Context) {
                     }
                     if !last {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            done |= ui.add(egui::Button::new(RichText::new("Skip the tour").size(12.0).color(p.text_muted)).frame(false)).clicked();
+                            done |= ui.add(egui::Button::new(RichText::new("Skip the tour").size(theme::SMALL).color(p.text_muted)).frame(false)).clicked();
                         });
                     }
                 });

@@ -15,6 +15,7 @@ pub mod footer;
 pub mod smart;
 pub mod geom;
 pub mod ops;
+pub mod outline;
 pub mod theme;
 pub mod weblink;
 

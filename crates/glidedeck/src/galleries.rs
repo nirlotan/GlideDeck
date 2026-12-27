@@ -2,7 +2,7 @@
 //! design check. Template and layout previews are rendered by the real canvas
 //! renderer, so what you see is exactly what you get.
 
-use crate::app::{Action, GlideDeckApp};
+use crate::app::{Action, GlideDeckApp, SC_FRAME_VIEW, SC_INFOGRAPHIC, SC_LAYOUTS};
 use crate::design::{self, Fix, Issue, LayoutKind, Level, Template};
 use crate::theme::{self as ui_theme, icon};
 use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Sense, StrokeKind};
@@ -16,6 +16,8 @@ use glide_render::{RenderOptions, RenderTarget, TextEngine, ICONS};
 #[derive(Default)]
 pub struct Previews {
     items: HashMap<String, (RenderTarget, egui::TextureId)>,
+    /// What each changing preview was last drawn from.
+    stamps: HashMap<String, u64>,
 }
 
 pub struct IconPicker {
@@ -25,11 +27,13 @@ pub struct IconPicker {
     pub color: Option<Color>,
     /// When set, picking replaces this icon element's glyph.
     pub replace: Option<String>,
+    /// When set, picking gives this bullet of the infographic window its icon.
+    pub bullet: Option<usize>,
 }
 
 impl Default for IconPicker {
     fn default() -> Self {
-        IconPicker { open: false, query: String::new(), style: IconStyle::Regular, color: None, replace: None }
+        IconPicker { open: false, query: String::new(), style: IconStyle::Regular, color: None, replace: None, bullet: None }
     }
 }
 
@@ -91,7 +95,26 @@ fn preview(
     Some(tex)
 }
 
-fn card_frame(ui: &mut egui::Ui, rect: egui::Rect, hovered: bool, selected: bool) {
+/// A [`preview`] of something that changes: drawn again when `stamp` does.
+pub(crate) fn live_preview(
+    app: &mut GlideDeckApp,
+    frame: &eframe::Frame,
+    key: &str,
+    stamp: u64,
+    size: egui::Vec2,
+    ppp: f32,
+    build: impl FnOnce(&mut TextEngine) -> Document,
+) -> Option<egui::TextureId> {
+    if app.previews.stamps.insert(key.to_owned(), stamp) != Some(stamp)
+        && let Some((_, old)) = app.previews.items.remove(key)
+        && let Some(rs) = frame.wgpu_render_state()
+    {
+        rs.renderer.write().free_texture(&old);
+    }
+    preview(app, frame, key, size, ppp, build)
+}
+
+pub(crate) fn card_frame(ui: &mut egui::Ui, rect: egui::Rect, hovered: bool, selected: bool) {
     let p = ui_theme::palette(ui.ctx());
     let stroke = if selected {
         egui::Stroke::new(2.0, p.accent)
@@ -108,8 +131,8 @@ fn section_heading(ui: &mut egui::Ui, label: &str, count: usize) {
     let p = ui_theme::palette(ui.ctx());
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).font(ui_theme::semibold(13.5)));
-        ui.label(RichText::new(count.to_string()).size(11.5).color(p.text_muted));
+        ui.label(RichText::new(label).font(ui_theme::semibold(crate::theme::BODY)));
+        ui.label(RichText::new(count.to_string()).size(crate::theme::SMALL).color(p.text_muted));
     });
     ui.add_space(2.0);
 }
@@ -143,7 +166,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let theme = app.theme();
     let mut open = true;
     let mut picked: Option<String> = None;
-    egui::Window::new(RichText::new(format!("{}  Icons", icon::SHAPES)).font(ui_theme::semibold(15.0)))
+    egui::Window::new(RichText::new(format!("{}  Icons", icon::SHAPES)).font(ui_theme::semibold(crate::theme::TITLE)))
         .open(&mut open)
         .default_size([560.0, 560.0])
         .min_width(420.0)
@@ -162,7 +185,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                 for (label, q) in CATEGORIES {
                     let active = ip.query == q;
-                    if ui.selectable_label(active, RichText::new(label).size(12.0)).clicked() {
+                    if ui.selectable_label(active, RichText::new(label).size(crate::theme::SMALL)).clicked() {
                         ip.query = q.into();
                     }
                 }
@@ -193,7 +216,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
             let cell = 46.0;
             let cols = ((ui.available_width() / cell).floor() as usize).max(1);
             let rows = matches.len().div_ceil(cols);
-            ui.label(RichText::new(format!("{} icons · click to insert", matches.len())).size(11.5).color(p.text_muted));
+            ui.label(RichText::new(format!("{} icons · click to insert", matches.len())).size(crate::theme::SMALL).color(p.text_muted));
             egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, cell, rows, |ui, range| {
                 for row in range {
                     ui.horizontal(|ui| {
@@ -216,7 +239,12 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
     if let Some(name) = picked {
         let style = app.icon_picker.style;
         let color = app.icon_picker.color.unwrap_or(theme.accents[0]);
+        let bullet = app.icon_picker.bullet.take();
         match app.icon_picker.replace.take() {
+            _ if bullet.is_some() => {
+                crate::infographic_ui::set_icon(app, bullet.unwrap_or_default(), name);
+                app.icon_picker.open = false;
+            }
             Some(id) => {
                 if let Some(glide_core::Element { kind: glide_core::ElementKind::Icon(i), .. }) = app.doc.get_mut(&id) {
                     i.name = name;
@@ -230,6 +258,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
     if !open {
         app.icon_picker.open = false;
         app.icon_picker.replace = None;
+        app.icon_picker.bullet = None;
     }
 }
 
@@ -243,7 +272,7 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
     let p = ui_theme::palette(ctx);
     let ppp = ctx.pixels_per_point();
     let mut open = true;
-    egui::Window::new(RichText::new(format!("{}  Start from a template", icon::SQUARES_FOUR)).font(ui_theme::semibold(16.0)))
+    egui::Window::new(RichText::new(format!("{}  Start from a template", icon::SQUARES_FOUR)).font(ui_theme::semibold(crate::theme::TITLE)))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -271,9 +300,9 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
                                     egui::Image::new(egui::load::SizedTexture::new(tex, size)).corner_radius(10).paint_at(ui, rect);
                                 }
                                 card_frame(ui, rect, resp.hovered(), false);
-                                ui.label(RichText::new(t.label()).font(ui_theme::semibold(13.5)));
+                                ui.label(RichText::new(t.label()).font(ui_theme::semibold(crate::theme::BODY)));
                                 ui.allocate_ui_with_layout(egui::vec2(size.x, 32.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                                    ui.add(egui::Label::new(RichText::new(t.blurb()).size(11.5).color(p.text_muted)).wrap());
+                                    ui.add(egui::Label::new(RichText::new(t.blurb()).size(crate::theme::SMALL).color(p.text_muted)).wrap());
                                 });
                                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     out.push(Action::NewFromTemplate(t));
@@ -296,6 +325,39 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
 
 // --- layouts -------------------------------------------------------------------------
 
+/// The height of what the “New slide” window shows under its tabs.
+pub(crate) fn new_slide_height(ctx: &egui::Context) -> f32 {
+    (ctx.content_rect().height() * 0.72).min(600.0)
+}
+
+/// The top row of the “New slide” window: its two tabs, and the two ways to
+/// add an empty slide. Returns what to do when another one is chosen.
+pub(crate) fn new_slide_tabs(ui: &mut egui::Ui, layouts: bool) -> Option<Action> {
+    let mut out = None;
+    let ctx = ui.ctx().clone();
+    ui.horizontal(|ui| {
+        for (glyph, label, tip, current, action) in [
+            (icon::LAYOUT, "Layouts", &SC_LAYOUTS, layouts, Action::ShowLayouts),
+            (icon::SPARKLE, "Infographic from a list", &SC_INFOGRAPHIC, !layouts, Action::ShowInfographic),
+        ] {
+            let text = RichText::new(format!("{glyph}  {label}")).font(ui_theme::semibold(crate::theme::BODY));
+            if ui.add(egui::Button::selectable(current, text)).on_hover_text(crate::shell::key_text(&ctx, tip)).clicked() && !current {
+                out = Some(action);
+            }
+        }
+        ui.add_space(24.0);
+        ui.label(RichText::new("Or an empty one:").color(ui_theme::palette(&ctx).text_muted));
+        if ui.button(format!("{}  From this view", icon::SELECTION)).on_hover_text(format!("A slide of what you see now ({})", crate::shell::key_text(&ctx, &SC_FRAME_VIEW))).clicked() {
+            out = Some(Action::FrameFromView);
+        }
+        if ui.button(format!("{}  Draw it", icon::FRAME_CORNERS)).on_hover_text("Drag on the canvas to draw the slide (F)").clicked() {
+            out = Some(Action::SetTool(crate::app::Tool::Frame));
+        }
+    });
+    ui.add_space(6.0);
+    out
+}
+
 pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &eframe::Frame) -> Vec<Action> {
     let mut out = Vec::new();
     if !app.show_layouts {
@@ -303,21 +365,22 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
     }
     let ppp = ctx.pixels_per_point();
     let theme = app.theme();
-    let p = ui_theme::palette(ctx);
     let mut open = true;
-    egui::Window::new(RichText::new(format!("{}  Slide layouts", icon::LAYOUT)).font(ui_theme::semibold(15.0)))
+    let mut elsewhere = None;
+    egui::Window::new(RichText::new(format!("{}  New slide", icon::FRAME_CORNERS)).font(ui_theme::semibold(crate::theme::TITLE)))
+        .id(egui::Id::new("layouts-window"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .default_pos(ctx.content_rect().left_top() + egui::vec2(260.0, 150.0))
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            ui.label(RichText::new(format!("Adds a ready-made slide next to the current one, styled with “{}”.", theme.name)).color(p.text_muted));
-            ui.add_space(4.0);
-            let size = egui::vec2(208.0, 117.0);
-            let cols = 4;
+            elsewhere = new_slide_tabs(ui, true);
+            let size = egui::vec2(236.0, 132.75);
+            let cols = (((ctx.content_rect().width() - 60.0) / (size.x + 12.0)).floor() as usize).clamp(1, 4);
+            let height = new_slide_height(ctx);
             egui::ScrollArea::vertical()
-                .max_height(ctx.content_rect().height() * 0.68)
-                .min_scrolled_height(ctx.content_rect().height() * 0.68)
+                .max_height(height)
+                .min_scrolled_height(height)
                 .auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(cols as f32 * (size.x + 12.0));
                 for category in LayoutKind::CATEGORIES {
@@ -341,7 +404,7 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
                                     egui::Image::new(egui::load::SizedTexture::new(tex, size)).corner_radius(8).paint_at(ui, rect);
                                 }
                                 card_frame(ui, rect, resp.hovered(), false);
-                                ui.label(RichText::new(kind.label()).size(12.5));
+                                ui.label(RichText::new(kind.label()).size(crate::theme::SMALL));
                                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     out.push(Action::InsertLayout(kind));
                                 }
@@ -355,9 +418,10 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
                 }
             });
         });
-    if !open {
+    if !open || matches!(elsewhere, Some(Action::FrameFromView | Action::SetTool(_))) {
         app.show_layouts = false;
     }
+    out.extend(elsewhere);
     out
 }
 
@@ -412,7 +476,7 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let mut fix: Option<Fix> = None;
     let mut fix_all = false;
     let mut show: Option<(Option<String>, Option<usize>)> = None;
-    egui::Window::new(RichText::new(format!("{}  Design check", icon::SEAL_CHECK)).font(ui_theme::semibold(15.0)))
+    egui::Window::new(RichText::new(format!("{}  Design check", icon::SEAL_CHECK)).font(ui_theme::semibold(crate::theme::TITLE)))
         .open(&mut open)
         .default_size([440.0, 420.0])
         .collapsible(false)
@@ -422,7 +486,7 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 ui.add_space(12.0);
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new(icon::SEAL_CHECK).size(40.0).color(p.accent));
-                    ui.label(RichText::new("Looking sharp").font(ui_theme::semibold(15.0)));
+                    ui.label(RichText::new("Looking sharp").font(ui_theme::semibold(crate::theme::TITLE)));
                     ui.label(RichText::new("No contrast, readability or consistency issues found.").color(p.text_muted));
                 });
                 return;
@@ -447,9 +511,9 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                                 Level::Suggestion => (icon::LIGHTBULB, p.accent),
                             };
                             ui.label(RichText::new(glyph).size(16.0).color(color));
-                            ui.label(RichText::new(&issue.title).font(ui_theme::semibold(13.0)));
+                            ui.label(RichText::new(&issue.title).font(ui_theme::semibold(crate::theme::BODY)));
                         });
-                        ui.label(RichText::new(&issue.detail).size(12.0).color(p.text_muted));
+                        ui.label(RichText::new(&issue.detail).size(crate::theme::SMALL).color(p.text_muted));
                         ui.horizontal(|ui| {
                             if (issue.target.is_some() || issue.step.is_some()) && ui.small_button(format!("{}  Show", icon::EYE)).clicked() {
                                 show = Some((issue.target.clone(), issue.step));

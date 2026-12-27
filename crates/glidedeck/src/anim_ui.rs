@@ -52,12 +52,10 @@ const KINDS: [BuildKind; 3] = [BuildKind::Appear, BuildKind::Emphasis, BuildKind
 /// The effect list of one kind, for a menu. Returns the picked effect.
 fn effect_menu(ui: &mut egui::Ui, kind: BuildKind) -> Option<Effect> {
     let mut picked = None;
-    ui.set_min_width(230.0);
+    theme::menu_frame(ui);
     for &e in effects_of(kind) {
-        let text = RichText::new(format!("{}  {}", kind_icon(kind), e.label()));
-        if ui.button(text).on_hover_text(e.description()).clicked() {
+        if theme::menu_row(ui, kind_icon(kind), e.label(), None, true).on_hover_text(e.description()).clicked() {
             picked = Some(e);
-            ui.close();
         }
     }
     picked
@@ -86,8 +84,8 @@ pub fn animate_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Ac
                 ui.painter().rect_filled(rect, 8, if hovered { ui.visuals().widgets.hovered.bg_fill } else { p.surface });
                 ui.painter().rect_stroke(rect, 8, egui::Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
                 let fade = if any { 1.0 } else { 0.45 };
-                ui.painter().text(rect.center_top() + egui::vec2(0.0, 18.0), egui::Align2::CENTER_CENTER, kind_icon(kind), egui::FontId::proportional(18.0), kind_color(kind).gamma_multiply(fade));
-                ui.painter().text(rect.center_bottom() - egui::vec2(0.0, 13.0), egui::Align2::CENTER_CENTER, kind_label(kind), egui::FontId::proportional(12.0), p.text.gamma_multiply(fade));
+                ui.painter().text(rect.center_top() + egui::vec2(0.0, 18.0), egui::Align2::CENTER_CENTER, kind_icon(kind), egui::FontId::proportional(theme::HEADING), kind_color(kind).gamma_multiply(fade));
+                ui.painter().text(rect.center_bottom() - egui::vec2(0.0, 13.0), egui::Align2::CENTER_CENTER, kind_label(kind), egui::FontId::proportional(theme::SMALL), p.text.gamma_multiply(fade));
                 let resp = resp.on_hover_text(match kind {
                     BuildKind::Appear => "How the selected objects come in",
                     BuildKind::Emphasis => "Draw attention to the selected objects: spotlight, highlight, pulse…",
@@ -102,26 +100,26 @@ pub fn animate_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Ac
         });
         if !any {
             ui.add_space(2.0);
-            ui.label(RichText::new("Select objects on a slide to animate them.").size(11.5).color(p.text_muted));
+            ui.label(RichText::new("Select objects on a slide to animate them.").size(theme::SMALL).color(p.text_muted));
         }
         ui.add_space(6.0);
-        ui.label(RichText::new("Start").size(11.5).color(p.text_muted));
+        ui.label(RichText::new("Start").size(theme::SMALL).color(p.text_muted));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
             for t in Trigger::ALL {
-                if ui.add(egui::Button::selectable(app.anim_trigger == t, RichText::new(format!("{}  {}", trigger_glyph(t), t.label())).size(12.0))).clicked() {
+                if ui.add(egui::Button::selectable(app.anim_trigger == t, RichText::new(format!("{}  {}", trigger_glyph(t), t.label())).size(theme::SMALL))).clicked() {
                     app.anim_trigger = t;
                 }
             }
         });
         ui.add_space(4.0);
-        ui.label(RichText::new("Several objects").size(11.5).color(p.text_muted));
+        ui.label(RichText::new("Several objects").size(theme::SMALL).color(p.text_muted));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if ui.add(egui::Button::selectable(!app.anim_together, RichText::new(format!("{}  One by one", icon::LIST_NUMBERS)).size(12.0))).on_hover_text("Each object gets its own turn").clicked() {
+            if ui.add(egui::Button::selectable(!app.anim_together, RichText::new(format!("{}  One by one", icon::LIST_NUMBERS)).size(theme::SMALL))).on_hover_text("Each object gets its own turn").clicked() {
                 app.anim_together = false;
             }
-            if ui.add(egui::Button::selectable(app.anim_together, RichText::new(format!("{}  All together", icon::SQUARES_FOUR)).size(12.0))).on_hover_text("The objects animate at the same time").clicked() {
+            if ui.add(egui::Button::selectable(app.anim_together, RichText::new(format!("{}  All together", icon::SQUARES_FOUR)).size(theme::SMALL))).on_hover_text("The objects animate at the same time").clicked() {
                 app.anim_together = true;
             }
         });
@@ -146,7 +144,7 @@ pub fn animate_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Ac
             1 => "1 animation on this slide".to_owned(),
             n => format!("{n} animations on this slide"),
         };
-        ui.label(RichText::new(format!("{text}. Numbers on the canvas show the click order.")).size(11.5).color(p.text_muted));
+        ui.label(RichText::new(format!("{text}. Numbers on the canvas show the click order.")).size(theme::SMALL).color(p.text_muted));
     });
 
     // The animations of each selected object, then the slide's whole list.
@@ -303,7 +301,7 @@ fn build_editor(ui: &mut egui::Ui, b: &mut Build, salt: (usize, usize)) -> bool 
         ui.label(RichText::new(kind_icon(kind)).size(15.0).color(kind_color(kind)));
         egui::ComboBox::from_id_salt(("build-effect", salt)).selected_text(b.effect.label()).width(130.0).show_ui(ui, |ui| {
             for k in KINDS {
-                ui.label(RichText::new(kind_label(k)).size(11.0).color(p.text_muted));
+                ui.label(RichText::new(kind_label(k)).size(theme::CAPTION).color(p.text_muted));
                 for &e in effects_of(k) {
                     if ui.selectable_label(b.effect == e, format!("{}  {}", kind_icon(k), e.label())).on_hover_text(e.description()).clicked() {
                         if b.duration == b.effect.default_duration() {
@@ -364,9 +362,9 @@ pub fn element_card(app: &mut GlideDeckApp, ui: &mut egui::Ui, id: &str) {
                 any = true;
                 let order = glide_core::build::click_groups(&app.doc.path[si].builds).iter().position(|g| g.contains(&bi)).unwrap_or(0) + 1;
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("Slide {} · click {order}", si + 1)).size(11.0).color(p.text_muted));
+                    ui.label(RichText::new(format!("Slide {} · click {order}", si + 1)).size(theme::CAPTION).color(p.text_muted));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new(format!("{}  Preview", icon::PLAY)).size(11.0)).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(format!("{}  Preview", icon::PLAY)).size(theme::CAPTION)).frame(false)).clicked() {
                             preview = Some((si, bi));
                         }
                     });
@@ -410,9 +408,9 @@ pub fn slide_card(app: &mut GlideDeckApp, ui: &mut egui::Ui, step: usize, action
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let first_of_group = groups.iter().any(|g| g.start == bi);
-                ui.label(RichText::new(if first_of_group { format!("{order}") } else { "  ".into() }).font(theme::semibold(12.0)).color(p.accent));
-                ui.label(RichText::new(trigger_glyph(b.trigger)).size(12.0).color(p.text_muted)).on_hover_text(b.trigger.label());
-                ui.label(RichText::new(kind_icon(b.effect.kind())).size(13.0).color(kind_color(b.effect.kind())));
+                ui.label(RichText::new(if first_of_group { format!("{order}") } else { "  ".into() }).font(theme::semibold(theme::SMALL)).color(p.accent));
+                ui.label(RichText::new(trigger_glyph(b.trigger)).size(theme::SMALL).color(p.text_muted)).on_hover_text(b.trigger.label());
+                ui.label(RichText::new(kind_icon(b.effect.kind())).size(theme::BODY).color(kind_color(b.effect.kind())));
                 let mut short: String = name.chars().take(18).collect();
                 if name.chars().count() > 18 {
                     short.push('…');
@@ -481,6 +479,6 @@ pub fn paint_badges(app: &mut GlideDeckApp, painter: &egui::Painter, rect: egui:
         }
         let color = kind_color(b.effect.kind());
         painter.rect_filled(egui::Rect::from_center_size(center, egui::vec2(18.0, 18.0)), 5, color);
-        painter.text(center, egui::Align2::CENTER_CENTER, order.to_string(), theme::semibold(11.0), Color32::WHITE);
+        painter.text(center, egui::Align2::CENTER_CENTER, order.to_string(), theme::semibold(theme::CAPTION), Color32::WHITE);
     }
 }

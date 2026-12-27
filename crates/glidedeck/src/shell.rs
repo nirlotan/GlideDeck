@@ -87,26 +87,13 @@ pub(crate) fn wide_button(ui: &mut egui::Ui, glyph: &str, label: &str, primary: 
     if !primary {
         ui.painter().rect_stroke(rect, 7, egui::Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
     }
-    let font = theme::semibold(12.5);
+    let font = theme::semibold(theme::SMALL);
     let text = format!("{glyph}  {label}");
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font, fg);
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
-}
-
-/// A menu row: icon, text and an optional shortcut. Returns true when chosen.
-fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, shortcut: Option<String>, enabled: bool) -> bool {
-    let mut b = egui::Button::new(format!("{glyph}   {text}"));
-    if let Some(sc) = shortcut {
-        b = b.shortcut_text(sc);
-    }
-    let clicked = ui.add_enabled(enabled, b).clicked();
-    if clicked {
-        ui.close();
-    }
-    clicked
 }
 
 /// A shortcut as this OS writes it: Ctrl+Shift+L on Windows, the modifier symbols on macOS,
@@ -133,10 +120,7 @@ fn bar_menu(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
         let w = &mut ui.visuals_mut().widgets;
         w.inactive.weak_bg_fill = Color32::TRANSPARENT;
         w.inactive.bg_fill = Color32::TRANSPARENT;
-        ui.menu_button(RichText::new(title).size(13.0), |ui| {
-            ui.set_min_width(230.0);
-            add(ui)
-        });
+        ui.menu_button(RichText::new(title).font(theme::medium(theme::BODY)), add);
     });
 }
 
@@ -172,7 +156,7 @@ pub fn top_bar(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
         } else if app.is_dirty() {
             state = "  ·  Edited".into();
         }
-        ui.add(egui::Label::new(RichText::new(format!("{}{state}", app.display_name())).size(12.5).color(p.text_muted)).truncate());
+        ui.add(egui::Label::new(RichText::new(format!("{}{state}", app.display_name())).size(theme::SMALL).color(p.text_muted)).truncate());
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -183,13 +167,12 @@ pub fn top_bar(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
                 let w = &mut ui.visuals_mut().widgets;
                 w.inactive.weak_bg_fill = Color32::TRANSPARENT;
                 ui.menu_button(RichText::new(icon::CARET_DOWN).size(12.0), |ui| {
-                    ui.set_min_width(230.0);
                     crate::menus::show_items(ui, &crate::menus::present_items(has_path), &mut out);
                 })
                 .response
                 .on_hover_text("More ways to present");
             });
-            let present = egui::Button::new(RichText::new(format!("{}  Present", icon::PLAY)).color(p.on_accent).font(theme::semibold(13.0)))
+            let present = egui::Button::new(RichText::new(format!("{}  Present", icon::PLAY)).color(p.on_accent).font(theme::semibold(theme::BODY)))
                 .fill(p.accent)
                 .corner_radius(8)
                 .min_size(egui::vec2(100.0, 30.0));
@@ -203,8 +186,7 @@ pub fn top_bar(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
             }
 
             // Export: every file the deck can be saved as for others.
-            ui.menu_button(RichText::new(format!("{}  Export", icon::EXPORT)).size(13.0), |ui| {
-                ui.set_min_width(250.0);
+            ui.menu_button(RichText::new(format!("{}  Export", icon::EXPORT)).font(theme::medium(theme::BODY)), |ui| {
                 crate::menus::show_items(ui, &crate::menus::export_items(has_path), &mut out);
             })
             .response
@@ -233,9 +215,9 @@ pub fn top_bar(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
                 let stroke = if resp.hovered() { p.accent.gamma_multiply(0.7) } else { p.border };
                 ui.painter().rect_stroke(rect, 8, egui::Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
                 ui.painter().text(rect.left_center() + egui::vec2(11.0, 0.0), egui::Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, egui::FontId::proportional(14.0), p.text_muted);
-                ui.painter().text(rect.left_center() + egui::vec2(33.0, 0.0), egui::Align2::LEFT_CENTER, "Search or run a command", egui::FontId::proportional(12.5), p.text_muted);
+                ui.painter().text(rect.left_center() + egui::vec2(33.0, 0.0), egui::Align2::LEFT_CENTER, "Search or run a command", egui::FontId::proportional(theme::SMALL), p.text_muted);
                 let key = ui.ctx().format_shortcut(&SC_PALETTE);
-                ui.painter().text(rect.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, key, egui::FontId::proportional(11.0), p.text_muted);
+                ui.painter().text(rect.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, key, egui::FontId::proportional(theme::CAPTION), p.text_muted);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     out.push(Action::OpenPalette);
                 }
@@ -269,7 +251,7 @@ fn rail_button(ui: &mut egui::Ui, glyph: &str, caption: &str, label: &str, activ
     let fg = if active { p.accent } else { p.text };
     ui.painter().text(rect.center_top() + egui::vec2(0.0, 15.0), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(19.0), fg);
     let caption_color = if active { p.accent } else { p.text_muted };
-    ui.painter().text(rect.center_bottom() - egui::vec2(0.0, 9.0), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(10.5), caption_color);
+    ui.painter().text(rect.center_bottom() - egui::vec2(0.0, 9.0), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(theme::CAPTION), caption_color);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -294,10 +276,10 @@ pub fn tool_rail(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
         }
         divider(ui);
         // Slides.
-        if rail_button(ui, icon::FRAME_CORNERS, "Slide", "Draw a slide", app.tool == Tool::Frame).on_hover_text("Slide: drag on the canvas to draw a new slide (F)").clicked() {
-            out.push(Action::SetTool(Tool::Frame));
-        }
-        if rail_button(ui, icon::LAYOUT, "Layouts", "Layouts", app.show_layouts).on_hover_text(format!("Add a ready-made slide ({})", key_text(&ctx, &SC_LAYOUTS))).clicked() {
+        if rail_button(ui, icon::FRAME_CORNERS, "Slide", "Add a slide", app.show_layouts || app.tool == Tool::Frame)
+            .on_hover_text(format!("New slide: a layout, or an infographic from your list ({}). Press F to draw one.", key_text(&ctx, &SC_LAYOUTS)))
+            .clicked()
+        {
             out.push(Action::ShowLayouts);
         }
         divider(ui);
@@ -325,14 +307,14 @@ pub fn tool_rail(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
         }
         let video = rail_button(ui, icon::FILM_STRIP, "Video", "Video", app.web_video_dialog.open).on_hover_text("Video: a file, or a YouTube, Vimeo or Loom link");
         egui::Popup::menu(&video).show(|ui| {
-            ui.set_min_width(220.0);
-            if menu_item(ui, icon::FILM_STRIP, "Video file…", None, true) {
+            theme::menu_frame(ui);
+            if theme::menu_row(ui, icon::FILM_STRIP, "Video file…", None, true).clicked() {
                 out.push(Action::InsertVideo);
             }
-            if menu_item(ui, icon::YOUTUBE_LOGO, "Web video link…", None, true) {
+            if theme::menu_row(ui, icon::YOUTUBE_LOGO, "Web video link…", None, true).clicked() {
                 out.push(Action::InsertWebVideo);
             }
-            if menu_item(ui, icon::SPEAKER_HIGH, "Sound clip…", None, true) {
+            if theme::menu_row(ui, icon::SPEAKER_HIGH, "Sound clip…", None, true).clicked() {
                 out.push(Action::InsertAudio);
             }
         });
@@ -360,9 +342,9 @@ pub fn side_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
                     ui.painter().rect_stroke(rect, 7, egui::Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
                 }
                 let (font, color) = if on {
-                    (theme::semibold(12.5), p.accent)
+                    (theme::semibold(theme::SMALL), p.accent)
                 } else {
-                    (egui::FontId::proportional(12.5), if resp.hovered() { p.text } else { p.text_muted })
+                    (egui::FontId::proportional(theme::SMALL), if resp.hovered() { p.text } else { p.text_muted })
                 };
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, tab.label(), font, color);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -385,20 +367,20 @@ fn slide_tab(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>) {
     let p = theme::palette(ui.ctx());
     let Some(index) = app.current_step.filter(|i| *i < app.doc.path.len()) else {
         card(ui, "Slide", |ui| {
-            ui.label(RichText::new("Pick a slide in the strip below, or make the first one from what you see now.").color(p.text_muted));
+            ui.label(RichText::new("Pick a slide in the strip below, or add the first one.").color(p.text_muted));
             ui.add_space(6.0);
-            if wide_button(ui, icon::PLUS, "New slide from this view", true, true).clicked() {
-                out.push(Action::FrameFromView);
+            if wide_button(ui, icon::PLUS, "New slide…", true, true).clicked() {
+                out.push(Action::ShowLayouts);
             }
         });
         return;
     };
     let name = app.doc.step_frame(index).map(|f| f.display_name()).unwrap_or_else(|| "Missing frame".into());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{}", index + 1)).font(theme::semibold(15.0)).color(p.accent));
-        ui.add(egui::Label::new(RichText::new(name).font(theme::semibold(15.0))).truncate());
+        ui.label(RichText::new(format!("{}", index + 1)).font(theme::semibold(theme::TITLE)).color(p.accent));
+        ui.add(egui::Label::new(RichText::new(name).font(theme::semibold(theme::TITLE))).truncate());
     });
-    ui.label(RichText::new(format!("Slide {} of {}", index + 1, app.doc.path.len())).size(11.5).color(p.text_muted));
+    ui.label(RichText::new(format!("Slide {} of {}", index + 1, app.doc.path.len())).size(theme::SMALL).color(p.text_muted));
     ui.add_space(8.0);
 
     let mut t = app.doc.path[index].transition;
@@ -409,12 +391,12 @@ fn slide_tab(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         } else {
             format!("How the camera travels between slide {index} and this one.")
         };
-        ui.label(RichText::new(how).size(11.5).color(p.text_muted));
+        ui.label(RichText::new(how).size(theme::SMALL).color(p.text_muted));
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
             for style in TransitionStyle::ALL {
-                let text = RichText::new(format!("{}  {}", theme::transition_icon(style), style.label())).size(12.5);
+                let text = RichText::new(format!("{}  {}", theme::transition_icon(style), style.label())).size(theme::SMALL);
                 if ui.add(egui::Button::selectable(t.style == style, text)).on_hover_text(style.description()).clicked() {
                     t.style = style;
                 }
@@ -451,7 +433,7 @@ fn slide_tab(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>) {
             e.hint_text("What to say, numbers to mention, a reminder to pause…").desired_rows(5).desired_width(f32::INFINITY)
         });
         let presenter = key_text(ui.ctx(), &SHOWN_PRESENTER);
-        ui.label(RichText::new(format!("Speaker notes show only to you, in presenter view ({presenter}). # heading, - bullet, **bold**")).size(11.0).color(p.text_muted));
+        ui.label(RichText::new(format!("Speaker notes show only to you, in presenter view ({presenter}). # heading, - bullet, **bold**")).size(theme::CAPTION).color(p.text_muted));
     });
 }
 
@@ -460,7 +442,7 @@ fn design_tab(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>) 
         deck_design(app, ui, out);
     } else {
         crate::inspector::selection_cards(app, ui, out);
-        egui::CollapsingHeader::new(RichText::new(format!("{}  Deck theme and fonts", icon::PALETTE)).font(theme::semibold(13.0)))
+        egui::CollapsingHeader::new(RichText::new(format!("{}  Deck theme and fonts", icon::PALETTE)).font(theme::semibold(theme::BODY)))
             .default_open(false)
             .show(ui, |ui| deck_design(app, ui, out));
     }
@@ -491,7 +473,7 @@ fn deck_design(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>)
                     if crate::galleries::theme_card(ui, t, t.name == current, egui::vec2(w, (w * 0.6).round())).clicked() {
                         out.push(Action::ApplyTheme(i));
                     }
-                    ui.label(RichText::new(&t.name).size(11.0).color(if t.name == current { p.accent } else { p.text_muted }));
+                    ui.label(RichText::new(&t.name).size(theme::CAPTION).color(if t.name == current { p.accent } else { p.text_muted }));
                 });
                 if k % cols == cols - 1 {
                     ui.end_row();
@@ -547,8 +529,8 @@ fn deck_design(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>)
     card(ui, "Slide numbers and footer", |ui| {
         ui.checkbox(&mut app.doc.footer.numbers, "Number the slides").on_hover_text("A small number in the bottom right corner of every slide");
         ui.add_space(2.0);
-        crate::bidi::singleline(ui, "footer-text", &mut app.doc.footer.text, |e| e.hint_text("Footer text, such as your name or the date").desired_width(f32::INFINITY));
-        ui.label(RichText::new("Shown on every slide here, in the show and in every export.").size(11.0).color(p.text_muted));
+        crate::bidi::singleline(ui, "footer-text", &mut app.doc.footer.text, |e| e.hint_text("Footer text: your name or the date").desired_width(f32::INFINITY));
+        ui.label(RichText::new("Shown on every slide here, in the show and in every export.").size(theme::CAPTION).color(p.text_muted));
     });
 
     crate::galleries::refresh_design_check(app);
@@ -608,9 +590,11 @@ fn commands(app: &GlideDeckApp, ctx: &egui::Context) -> Vec<Command> {
     add(icon::PLAY, "Present from the start", "show play slideshow", sc(&SHOWN_PRESENT), Action::Present { from_start: true });
     add(icon::MONITOR_PLAY, "Present from this slide", "show play", sc(&SHOWN_PRESENT_HERE), Action::Present { from_start: false });
     add(icon::PRESENTATION_CHART, "Presenter view", "notes timer", sc(&SHOWN_PRESENTER), Action::PresenterView { from_start: false });
-    add(icon::SELECTION, "New slide from this view", "frame add", sc(&SC_FRAME_VIEW), Action::FrameFromView);
-    add(icon::FRAME_CORNERS, "Draw a slide", "frame tool", Some("F".into()), Action::SetTool(Tool::Frame));
-    add(icon::LAYOUT, "Add a slide layout", "layouts insert", sc(&SC_LAYOUTS), Action::ShowLayouts);
+    add(icon::SELECTION, "Empty slide from this view", "new frame add", sc(&SC_FRAME_VIEW), Action::FrameFromView);
+    add(icon::FRAME_CORNERS, "Draw an empty slide", "new frame tool", Some("F".into()), Action::SetTool(Tool::Frame));
+    add(icon::LAYOUT, "New slide", "layouts insert add", sc(&SC_LAYOUTS), Action::ShowLayouts);
+    add(icon::SPARKLE, "New infographic from a list", "make bullets smartart visual style layout slide", sc(&SC_INFOGRAPHIC), Action::ShowInfographic);
+    add(icon::SPARKLE, "Turn selection into an infographic, or change its style", "bullets list restyle smartart convert", None, Action::EditInfographic);
     add(icon::PATH, "Arrange slides (spiral, orbits, carousel…)", "path rearrange tree tunnel", None, Action::ShowArrange);
     add(icon::SQUARES_FOUR, "New from a template", "templates start", None, Action::ShowTemplates);
     add(icon::TEXT_H_ONE, "Insert a title", "text heading", None, Action::InsertText(TextRole::Title));
@@ -770,7 +754,7 @@ pub fn command_palette(app: &mut GlideDeckApp, ctx: &egui::Context) -> Vec<Actio
                             egui::TextEdit::singleline(&mut app.palette.query)
                                 .hint_text("Search or run a command")
                                 .frame(egui::Frame::NONE)
-                                .font(egui::FontId::proportional(15.0))
+                                .font(egui::FontId::proportional(theme::TITLE))
                                 .desired_width(f32::INFINITY),
                         );
                         if std::mem::take(&mut app.palette.focus) || !field.has_focus() {
@@ -796,16 +780,16 @@ pub fn command_palette(app: &mut GlideDeckApp, ctx: &egui::Context) -> Vec<Actio
                         }
                         let fg = if on { p.accent } else { p.text };
                         ui.painter().text(rect.left_center() + egui::vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, cmd.glyph, egui::FontId::proportional(16.0), fg);
-                        ui.painter().text(rect.left_center() + egui::vec2(40.0, 0.0), egui::Align2::LEFT_CENTER, &cmd.label, egui::FontId::proportional(13.5), fg);
+                        ui.painter().text(rect.left_center() + egui::vec2(40.0, 0.0), egui::Align2::LEFT_CENTER, &cmd.label, egui::FontId::proportional(theme::BODY), fg);
                         if let Some(sc) = &cmd.shortcut {
-                            ui.painter().text(rect.right_center() - egui::vec2(12.0, 0.0), egui::Align2::RIGHT_CENTER, sc, egui::FontId::proportional(11.5), p.text_muted);
+                            ui.painter().text(rect.right_center() - egui::vec2(12.0, 0.0), egui::Align2::RIGHT_CENTER, sc, egui::FontId::proportional(theme::SMALL), p.text_muted);
                         }
                         if resp.clicked() {
                             run = Some(i);
                         }
                     }
                     ui.add_space(2.0);
-                    ui.label(RichText::new("↑ ↓ to move  ·  Enter to run  ·  Esc to close").size(11.0).color(p.text_muted));
+                    ui.label(RichText::new("↑ ↓ to move  ·  Enter to run  ·  Esc to close").size(theme::CAPTION).color(p.text_muted));
                 });
         });
     if enter && !matches.is_empty() {
@@ -838,7 +822,7 @@ pub fn shortcuts_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         ("V H F R O T L A".into(), "Select, Hand, Slide, Rectangle, Ellipse, Text, Line, Arrow"),
         ("Drag with a tool".into(), "Draw the object"),
         (format!("{alt} while drawing a slide"), "Free shape instead of 16:9"),
-        (cmd(&SC_FRAME_VIEW), "New slide from this view"),
+        (cmd(&SC_FRAME_VIEW), "Empty slide from this view"),
         (if MAC { "Page Up / Page Down (Fn+↑ / Fn+↓)".into() } else { "Page Up / Page Down".into() }, "Previous / next slide"),
         (if MAC { cmd(&SC_PRESENT_MAC) + " / " + &cmd(&SC_PRESENT_HERE_MAC) + "  (or F5 / Shift+F5)" } else { cmd(&SC_PRESENT) + " / " + &cmd(&SC_PRESENT_HERE) }, "Present from start / current slide"),
         (cmd(&SHOWN_PRESENTER), "Presenter view: notes, next slide, timer"),
@@ -847,7 +831,8 @@ pub fn shortcuts_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         (cmd(&SC_CUT) + " " + &cmd(&SC_COPY) + " " + &cmd(&SC_PASTE), "Cut, copy, paste (images & files too)"),
         (cmd(&SC_INSERT_IMAGE), "Insert image"),
         (cmd(&SC_ICONS), "Icon library"),
-        (cmd(&SC_LAYOUTS), "Slide layouts"),
+        (cmd(&SC_LAYOUTS), "New slide"),
+        (cmd(&SC_INFOGRAPHIC), "New infographic from a list"),
         (format!("{alt} while dragging"), "Move without smart-guide snapping"),
         (cmd(&SC_DUPLICATE), "Duplicate"),
         (cmd(&SC_GROUP) + " / " + &cmd(&SC_UNGROUP), "Group / ungroup"),
@@ -868,7 +853,7 @@ pub fn shortcuts_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         ("G".into(), "Toggle grid"),
     ];
     let mut open = app.show_shortcuts;
-    egui::Window::new(RichText::new("Keyboard shortcuts").font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new("Keyboard shortcuts").font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
@@ -876,7 +861,7 @@ pub fn shortcuts_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             egui::Grid::new("shortcuts").num_columns(2).spacing([24.0, 8.0]).striped(true).show(ui, |ui| {
                 for (k, v) in rows {
-                    ui.label(RichText::new(k).font(theme::semibold(12.5)));
+                    ui.label(RichText::new(k).font(theme::semibold(theme::SMALL)));
                     ui.label(v);
                     ui.end_row();
                 }
@@ -896,10 +881,10 @@ pub(crate) fn arrange_card(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut 
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let ctx = ui.ctx().clone();
                 let key = |s| key_text(&ctx, s);
-                if ui.add_enabled(can_group, egui::Button::new(RichText::new(format!("{}  Group", icon::SELECTION_PLUS)).size(12.5))).on_hover_text(format!("Keep these objects together ({})", key(&SC_GROUP))).clicked() {
+                if ui.add_enabled(can_group, egui::Button::new(RichText::new(format!("{}  Group", icon::SELECTION_PLUS)).size(theme::SMALL))).on_hover_text(format!("Keep these objects together ({})", key(&SC_GROUP))).clicked() {
                     out.push(Action::Group);
                 }
-                if ui.add_enabled(can_ungroup, egui::Button::new(RichText::new(format!("{}  Ungroup", icon::SELECTION_SLASH)).size(12.5))).on_hover_text(format!("Let the objects move separately again ({})", key(&SC_UNGROUP))).clicked() {
+                if ui.add_enabled(can_ungroup, egui::Button::new(RichText::new(format!("{}  Ungroup", icon::SELECTION_SLASH)).size(theme::SMALL))).on_hover_text(format!("Let the objects move separately again ({})", key(&SC_UNGROUP))).clicked() {
                     out.push(Action::Ungroup);
                 }
             });
@@ -925,11 +910,11 @@ pub(crate) fn arrange_card(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut 
                 (icon::MAGNIFYING_GLASS_PLUS, "Zoom to", Action::FitSelection),
                 (icon::COPY, "Duplicate", Action::Duplicate),
             ] {
-                if ui.button(RichText::new(format!("{glyph}  {name}")).size(12.5)).clicked() {
+                if ui.button(RichText::new(format!("{glyph}  {name}")).size(theme::SMALL)).clicked() {
                     out.push(action);
                 }
             }
-            if ui.button(RichText::new(format!("{}  Delete", icon::TRASH)).size(12.5).color(p.danger)).clicked() {
+            if ui.button(RichText::new(format!("{}  Delete", icon::TRASH)).size(theme::SMALL).color(p.danger)).clicked() {
                 out.push(Action::Delete);
             }
         });

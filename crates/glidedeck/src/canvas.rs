@@ -1012,7 +1012,7 @@ impl GlideDeckApp {
             let steps = self.steps_of(&el.id);
             let number = steps.first().map(|s| format!("{}  ", s + 1)).unwrap_or_default();
             let label = format!("{number}{}", el.display_name());
-            let galley = painter.layout_no_wrap(label, theme::semibold(11.5), if selected { p.on_accent } else { p.text });
+            let galley = painter.layout_no_wrap(label, theme::semibold(theme::SMALL), if selected { p.on_accent } else { p.text });
             let tag = egui::Rect::from_min_size(pts[0] + egui::vec2(0.0, -22.0), galley.size() + egui::vec2(14.0, 6.0));
             if rect.intersects(tag) {
                 let fill = if selected { p.accent } else { p.surface.gamma_multiply(0.92) };
@@ -1148,7 +1148,7 @@ impl GlideDeckApp {
                     }
                 }
                 let label = format!("{:.0} × {:.0}", r.width(), r.height());
-                painter.text(r.right_bottom() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, label, theme::semibold(11.0), p.accent);
+                painter.text(r.right_bottom() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, label, theme::semibold(theme::CAPTION), p.accent);
             }
             _ => {}
         }
@@ -1200,11 +1200,11 @@ impl GlideDeckApp {
                     painter.text(center, egui::Align2::CENTER_CENTER, icon::ARROW_SQUARE_OUT, egui::FontId::new(24.0, egui::FontFamily::Name("phosphor-fill".into())), Color32::WHITE);
                     if hovered {
                         let tip = format!("{reason}. Click to open it in the browser");
-                        painter.text(center + egui::vec2(0.0, 44.0), egui::Align2::CENTER_CENTER, tip, theme::semibold(12.0), Color32::WHITE);
+                        painter.text(center + egui::vec2(0.0, 44.0), egui::Align2::CENTER_CENTER, tip, theme::semibold(theme::SMALL), Color32::WHITE);
                     }
                     self.video_buttons.push((button, el.id.clone()));
                 } else if hovered {
-                    painter.text(center, egui::Align2::CENTER_CENTER, format!("{}  {reason}", icon::WARNING), theme::semibold(12.0), Color32::WHITE);
+                    painter.text(center, egui::Align2::CENTER_CENTER, format!("{}  {reason}", icon::WARNING), theme::semibold(theme::SMALL), Color32::WHITE);
                 }
                 continue;
             }
@@ -1258,7 +1258,7 @@ impl GlideDeckApp {
                         if small(ui, icon::MINUS, "Zoom out") {
                             actions.push(Action::ZoomOut);
                         }
-                        ui.add_sized([58.0, 26.0], egui::Label::new(egui::RichText::new(format_zoom(self.camera.zoom)).font(theme::semibold(12.5))));
+                        ui.add_sized([58.0, 26.0], egui::Label::new(egui::RichText::new(format_zoom(self.camera.zoom)).font(theme::semibold(theme::SMALL))));
                         if small(ui, icon::PLUS, "Zoom in") {
                             actions.push(Action::ZoomIn);
                         }
@@ -1304,7 +1304,7 @@ impl GlideDeckApp {
                         .corner_radius(8)
                         .inner_margin(egui::Margin::symmetric(12, 6))
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new(hint).color(Color32::WHITE).size(12.5));
+                            ui.label(egui::RichText::new(hint).color(Color32::WHITE).size(theme::SMALL));
                         });
                 });
         }
