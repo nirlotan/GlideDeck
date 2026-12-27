@@ -919,7 +919,7 @@ fn arrange_slides_dialog_rearranges_an_imported_deck() {
     let before = h.state().doc.clone();
 
     // Arrange sits on the path strip.
-    h.get_by_label("Arrange").click();
+    h.get_by_label("Arrange slides").click();
     h.run_steps(3);
     assert!(h.state().arrange_dialog.is_some());
     h.get_by_label("Arrange as Orbits").click();
@@ -1461,8 +1461,86 @@ fn arrows_connect_objects_and_follow_them() {
     assert_eq!((free.start, free.end, free.to), (glide_core::LineEnd::None, glide_core::LineEnd::None, None));
 }
 
+/// The menus are grouped by what they do, and none is a long list of everything.
 #[test]
-fn group_and_ungroup_from_the_edit_menu() {
+fn menus_are_grouped_by_what_they_do() {
+    use crate::app::{Action, Tool};
+    use crate::menus::{Item, Menu, menus};
+    fn actions(items: &[Item], out: &mut Vec<Action>) {
+        for item in items {
+            match item {
+                Item::Command { action, .. } => out.push(action.clone()),
+                Item::Submenu { items, .. } => actions(items, out),
+                Item::Separator => {}
+            }
+        }
+    }
+    let h = harness(None);
+    let titles = |m: &[Menu]| m.iter().map(|m| m.title).collect::<Vec<_>>();
+    let window = menus(h.state(), &h.ctx, false);
+    assert_eq!(titles(&window), ["File", "Edit", "Insert", "Arrange", "View", "Help"]);
+    assert_eq!(titles(&menus(h.state(), &h.ctx, true)), ["File", "Edit", "Insert", "Arrange", "View", "Present", "Help"]);
+
+    for menu in &window {
+        let rows = menu.items.iter().filter(|i| !matches!(i, Item::Separator)).count();
+        assert!(rows <= 16, "{} holds {rows} rows", menu.title);
+    }
+
+    // Everything Edit used to hold is still in a menu.
+    let mut all = Vec::new();
+    for menu in &window {
+        actions(&menu.items, &mut all);
+    }
+    use crate::design::AlignOp;
+    for action in [
+        Action::Group,
+        Action::Ungroup,
+        Action::BringToFront,
+        Action::SendToBack,
+        Action::Align(AlignOp::Left),
+        Action::Align(AlignOp::DistributeV),
+        Action::ShowArrange,
+        Action::ToggleDesignCheck,
+        Action::ShowFind,
+        Action::CheckSpelling,
+        Action::EditLink,
+        Action::CopyStyle,
+        Action::PasteStyle,
+        Action::ShowPreferences,
+        Action::SetTool(Tool::Rect),
+        Action::SetTool(Tool::Arrow),
+        Action::ShowIcons,
+    ] {
+        assert!(all.contains(&action), "{action:?} is in a menu");
+    }
+    let arrange = &window[3];
+    let mut held = Vec::new();
+    actions(&arrange.items, &mut held);
+    assert!(held.contains(&Action::Group) && held.contains(&Action::ShowArrange) && !held.contains(&Action::Cut));
+}
+
+/// Options show a tick, a submenu opens beside its row, and both themes draw the same menu.
+#[test]
+fn view_menu_ticks_options_and_opens_a_submenu() {
+    use crate::theme::icon;
+    let mut h = harness(None);
+    h.ctx.set_theme(egui::ThemePreference::Dark);
+    h.run_steps(2);
+    let grid = h.state().show_grid;
+    h.get_by_label("View").click();
+    h.run_steps(2);
+    h.get_by_label_contains(&format!("{} Appearance", icon::CIRCLE_HALF)).hover();
+    h.run_steps(4);
+    snapshot(&mut h, "view-menu-dark");
+    assert!(h.query_by_label_contains("Match the system").is_some(), "the submenu is open");
+    h.get_by_label_contains(&format!("{} Grid", icon::CHECK)).click();
+    h.run_steps(3);
+    assert_eq!(h.state().show_grid, !grid, "the option was switched");
+    assert!(h.query_by_label_contains("Slide outlines").is_none(), "choosing closes the menu");
+}
+
+#[test]
+fn group_and_ungroup_from_the_arrange_menu() {
     use crate::theme::icon;
     let mut doc = Document::new("Groups");
     doc.add(boxed("a", -250.0, 0.0));
@@ -1471,9 +1549,10 @@ fn group_and_ungroup_from_the_edit_menu() {
     let mut h = harness(Some(doc));
     h.state_mut().selection = vec!["a".into(), "b".into()];
     h.run_steps(2);
-    h.get_by_label("Edit").click();
+    h.get_by_label("Arrange").click();
     h.run_steps(2);
-    h.get_by_label_contains(&format!("{}   Group", icon::SELECTION_PLUS)).click();
+    snapshot(&mut h, "arrange-menu");
+    h.get_by_label_contains(&format!("{} Group", icon::SELECTION_PLUS)).click();
     h.run_steps(3);
     let group = h.state().doc.get("a").unwrap().group.clone();
     assert!(group.is_some(), "the two boxes are grouped");

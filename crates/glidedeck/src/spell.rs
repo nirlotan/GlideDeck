@@ -224,7 +224,7 @@ pub fn spelling_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     }
     let mut todo = Do::Nothing;
     let issue = app.spelling.issue.clone();
-    egui::Window::new(RichText::new("Spelling").font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new("Spelling").font(theme::semibold(theme::TITLE)))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
@@ -244,16 +244,16 @@ pub fn spelling_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 }
                 return;
             };
-            ui.label(RichText::new("Not in the dictionary").size(11.5).color(p.text_muted));
-            ui.label(RichText::new(&issue.word).font(theme::semibold(16.0)));
-            ui.label(RichText::new(&issue.place).size(11.5).color(p.text_muted));
+            ui.label(RichText::new("Not in the dictionary").size(theme::SMALL).color(p.text_muted));
+            ui.label(RichText::new(&issue.word).font(theme::semibold(theme::TITLE)));
+            ui.label(RichText::new(&issue.place).size(theme::SMALL).color(p.text_muted));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Change to").color(p.text_muted));
                 ui.add(egui::TextEdit::singleline(&mut app.spelling.replacement).desired_width(210.0));
             });
             if issue.guesses.is_empty() {
-                ui.label(RichText::new("No suggestions").size(11.5).color(p.text_muted));
+                ui.label(RichText::new("No suggestions").size(theme::SMALL).color(p.text_muted));
             } else {
                 ui.horizontal_wrapped(|ui| {
                     for g in issue.guesses.iter().take(8) {

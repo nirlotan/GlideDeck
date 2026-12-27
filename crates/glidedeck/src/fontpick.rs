@@ -84,7 +84,7 @@ fn paint_sample(ui: &egui::Ui, text: &mut TextEngine, family: &str, rect: egui::
         true
     });
     if !painted {
-        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, family, egui::FontId::proportional(13.0), color);
+        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, family, egui::FontId::proportional(theme::BODY), color);
     }
 }
 
@@ -93,7 +93,7 @@ fn paint_sample(ui: &egui::Ui, text: &mut TextEngine, family: &str, rect: egui::
 pub fn font_picker(ui: &mut egui::Ui, text: &mut TextEngine, id: &str, family: &mut String, used: &[String], width: f32) -> Picked {
     let p = theme::palette(ui.ctx());
     let mut out = Picked::default();
-    let button = egui::Button::new(RichText::new(format!("{}  {}", family, icon::CARET_DOWN)).size(12.5)).min_size(egui::vec2(width, 0.0)).truncate();
+    let button = egui::Button::new(RichText::new(format!("{}  {}", family, icon::CARET_DOWN)).size(theme::SMALL)).min_size(egui::vec2(width, 0.0)).truncate();
     let response = ui.add(button).on_hover_text("Choose from every font on this computer");
     let query_id = egui::Id::new((id, "font-query"));
     egui::Popup::menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
@@ -126,7 +126,7 @@ pub fn font_picker(ui: &mut egui::Ui, text: &mut TextEngine, id: &str, family: &
                 if let Some(t) = title {
                     let label = if *t == "On this computer" { format!("{t} ({count})") } else { t.to_string() };
                     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), row_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(label.to_uppercase()).size(10.5).color(p.text_muted));
+                        ui.label(RichText::new(label.to_uppercase()).size(theme::CAPTION).color(p.text_muted));
                     });
                     continue;
                 }
@@ -140,7 +140,7 @@ pub fn font_picker(ui: &mut egui::Ui, text: &mut TextEngine, id: &str, family: &
                 if matches!(f.as_str(), "sans-serif" | "serif" | "monospace") {
                     // Generic families: say which installed font they resolve to.
                     let desc = format!("{f}  ·  {}", text.resolve_family(f));
-                    ui.painter().text(rect.left_center() + egui::vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, desc, egui::FontId::proportional(12.5), color);
+                    ui.painter().text(rect.left_center() + egui::vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, desc, egui::FontId::proportional(theme::SMALL), color);
                 } else {
                     paint_sample(ui, text, f, rect.shrink2(egui::vec2(8.0, 0.0)), color);
                 }

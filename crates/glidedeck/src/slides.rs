@@ -87,7 +87,7 @@ fn render_thumb(app: &mut GlideDeckApp, frame: &eframe::Frame, step: usize, size
 /// Thumbnail size on the path strip.
 const THUMB: egui::Vec2 = egui::vec2(128.0, 72.0);
 /// Width of the camera-move chip between two stops.
-const CHIP_W: f32 = 78.0;
+const CHIP_W: f32 = 88.0;
 
 /// The path strip under the canvas: every stop as a thumbnail, with the
 /// camera move into it shown between stops.
@@ -112,20 +112,20 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
         // Heading column.
         ui.allocate_ui_with_layout(egui::vec2(92.0, THUMB.y + 20.0), egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
-            ui.label(RichText::new("Path").font(theme::semibold(14.0)));
+            ui.label(RichText::new("Path").font(theme::semibold(theme::BODY)));
             let stops = match (n, app.current_step) {
                 (0, _) => "No slides yet".to_owned(),
                 (_, Some(i)) => format!("Slide {} of {n}", i + 1),
                 (1, None) => "1 slide".to_owned(),
                 (_, None) => format!("{n} slides"),
             };
-            ui.label(RichText::new(stops).size(11.5).color(p.text_muted));
+            ui.label(RichText::new(stops).size(theme::SMALL).color(p.text_muted));
             ui.add_space(6.0);
             let new_tip = format!("New slide: a layout, or an infographic from your list ({})", crate::shell::key_text(ui.ctx(), &SC_LAYOUTS));
-            if strip_button(ui, icon::PLUS, "New slide", app.show_layouts, true).on_hover_text(new_tip).clicked() {
+            if strip_button(ui, icon::PLUS, "New slide", "New slide", app.show_layouts, true).on_hover_text(new_tip).clicked() {
                 out.push(Action::ShowLayouts);
             }
-            if strip_button(ui, icon::PATH, "Arrange", app.arrange_dialog.is_some(), n > 0)
+            if strip_button(ui, icon::PATH, "Arrange", "Arrange slides", app.arrange_dialog.is_some(), n > 0)
                 .on_hover_text("Arrange slides: spiral, orbits, tree, zoom tunnel, carousel…")
                 .clicked()
             {
@@ -161,9 +161,9 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                         let dot = egui::Rect::from_center_size(egui::pos2(c.x, c.y - 15.0), egui::vec2(22.0, 22.0));
                         ui.painter().rect_filled(dot, 11, if resp.hovered() { p.accent_soft } else { p.surface });
                         ui.painter().rect_stroke(dot, 11, egui::Stroke::new(1.0, if resp.hovered() { p.accent } else { p.border }), StrokeKind::Inside);
-                        ui.painter().text(dot.center(), egui::Align2::CENTER_CENTER, theme::transition_icon(t.style), egui::FontId::proportional(12.0), fg);
-                        ui.painter().text(egui::pos2(c.x, c.y + 6.0), egui::Align2::CENTER_CENTER, t.style.label(), egui::FontId::proportional(10.5), fg);
-                        ui.painter().text(egui::pos2(c.x, c.y + 20.0), egui::Align2::CENTER_CENTER, format!("{:.1} s", t.duration), egui::FontId::proportional(10.0), p.text_muted);
+                        ui.painter().text(dot.center(), egui::Align2::CENTER_CENTER, theme::transition_icon(t.style), egui::FontId::proportional(theme::SMALL), fg);
+                        ui.painter().text(egui::pos2(c.x, c.y + 6.0), egui::Align2::CENTER_CENTER, t.style.label(), egui::FontId::proportional(theme::CAPTION), fg);
+                        ui.painter().text(egui::pos2(c.x, c.y + 20.0), egui::Align2::CENTER_CENTER, format!("{:.1} s", t.duration), egui::FontId::proportional(theme::CAPTION), p.text_muted);
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{} · change it in the Slide tab", t.style.description())).clicked() {
                             out.push(Action::GoToStep(i));
                             out.push(Action::SetSideTab(crate::shell::SideTab::Slide));
@@ -205,7 +205,7 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                             }
                             None => {
                                 ui.painter().rect_filled(rect, 7, p.surface_alt);
-                                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Missing frame", egui::FontId::proportional(11.5), p.danger);
+                                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Missing frame", egui::FontId::proportional(theme::SMALL), p.danger);
                             }
                         }
                         let (stroke_w, stroke_c) = if current {
@@ -224,7 +224,7 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                             let w = 20.0 + 7.0 * builds.to_string().len() as f32;
                             let badge = egui::Rect::from_min_size(rect.right_bottom() + egui::vec2(-w - 5.0, -22.0), egui::vec2(w, 17.0));
                             ui.painter().rect_filled(badge, 5, Color32::from_black_alpha(150));
-                            ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(10.5), Color32::WHITE);
+                            ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(theme::CAPTION), Color32::WHITE);
                             if ui.rect_contains_pointer(badge) {
                                 let what = if builds == 1 { "1 animation".to_owned() } else { format!("{builds} animations") };
                                 resp.clone().on_hover_text(format!("{what} on this slide · edit them in the Animate tab"));
@@ -235,14 +235,14 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                         let (caption, _) = ui.allocate_exact_size(egui::vec2(THUMB.x, 15.0), Sense::hover());
                         let number = (i + 1).to_string();
                         let color = if current { p.accent } else { p.text_muted };
-                        let galley = ui.painter().layout_no_wrap(number.clone(), theme::semibold(11.5), color);
+                        let galley = ui.painter().layout_no_wrap(number.clone(), theme::semibold(theme::SMALL), color);
                         let number_w = galley.size().x;
                         ui.painter().galley(caption.left_top(), galley, color);
                         let mut short: String = name.chars().take(19).collect();
                         if name.chars().count() > 19 {
                             short.push('…');
                         }
-                        ui.painter().text(caption.left_top() + egui::vec2(number_w + 6.0, 0.0), egui::Align2::LEFT_TOP, short, egui::FontId::proportional(11.5), if current { p.text } else { p.text_muted });
+                        ui.painter().text(caption.left_top() + egui::vec2(number_w + 6.0, 0.0), egui::Align2::LEFT_TOP, short, egui::FontId::proportional(theme::SMALL), if current { p.text } else { p.text_muted });
 
                         if resp.clicked() {
                             out.push(Action::GoToStep(i));
@@ -254,28 +254,24 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
                             app.thumbs.dragging = Some(i);
                         }
                         resp.on_hover_text(name).context_menu(|ui| {
-                            if ui.button(format!("{}  Present from here", icon::PLAY)).clicked() {
+                            theme::menu_frame(ui);
+                            if theme::menu_row(ui, icon::PLAY, "Present from here", None, true).clicked() {
                                 out.push(Action::GoToStep(i));
                                 out.push(Action::Present { from_start: false });
-                                ui.close();
                             }
-                            if ui.button(format!("{}  Duplicate slide", icon::COPY)).clicked() {
+                            if theme::menu_row(ui, icon::COPY, "Duplicate slide", None, true).clicked() {
                                 out.push(Action::DuplicateStep(i));
-                                ui.close();
                             }
-                            ui.separator();
-                            if ui.add_enabled(i > 0, egui::Button::new(format!("{}  Move earlier", icon::ARROW_LEFT))).clicked() {
+                            theme::menu_separator(ui);
+                            if theme::menu_row(ui, icon::ARROW_LEFT, "Move earlier", None, i > 0).clicked() {
                                 out.push(Action::MoveStep { from: i, to: i - 1 });
-                                ui.close();
                             }
-                            if ui.add_enabled(i + 1 < n, egui::Button::new(format!("{}  Move later", icon::ARROW_RIGHT))).clicked() {
+                            if theme::menu_row(ui, icon::ARROW_RIGHT, "Move later", None, i + 1 < n).clicked() {
                                 out.push(Action::MoveStep { from: i, to: i + 1 });
-                                ui.close();
                             }
-                            ui.separator();
-                            if ui.button(format!("{}  Remove from path", icon::X)).on_hover_text("The slide's frame and content stay on the canvas").clicked() {
+                            theme::menu_separator(ui);
+                            if theme::menu_row(ui, icon::X, "Remove from path", None, true).on_hover_text("The slide's frame and content stay on the canvas").clicked() {
                                 out.push(Action::RemoveStep(i));
-                                ui.close();
                             }
                         });
                     });
@@ -308,10 +304,12 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
 }
 
 /// A small labelled button under the strip's heading: an icon with its name beside it.
-fn strip_button(ui: &mut egui::Ui, glyph: &str, label: &str, selected: bool, enabled: bool) -> egui::Response {
+/// `name` is what screen readers and tests call it, for a button whose word is
+/// also the name of something else (the Arrange menu).
+fn strip_button(ui: &mut egui::Ui, glyph: &str, label: &str, name: &str, selected: bool, enabled: bool) -> egui::Response {
     let p = theme::palette(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(86.0, 22.0), if enabled { Sense::click() } else { Sense::hover() });
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
     let hovered = enabled && resp.hovered();
     if selected || hovered {
         ui.painter().rect_filled(rect, 6, if selected { p.accent_soft } else { ui.visuals().widgets.hovered.bg_fill });
@@ -322,7 +320,7 @@ fn strip_button(ui: &mut egui::Ui, glyph: &str, label: &str, selected: bool, ena
         (true, false) => p.text,
     };
     ui.painter().text(rect.left_center() + egui::vec2(5.0, 0.0), egui::Align2::LEFT_CENTER, glyph, egui::FontId::proportional(13.0), fg);
-    ui.painter().text(rect.left_center() + egui::vec2(24.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(11.5), fg);
+    ui.painter().text(rect.left_center() + egui::vec2(24.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(theme::SMALL), fg);
     if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
 }
 
@@ -332,8 +330,8 @@ fn empty_state(ui: &mut egui::Ui, out: &mut Vec<Action>) {
     ui.label(RichText::new(icon::FRAME_CORNERS).size(34.0).color(p.accent.gamma_multiply(0.7)));
     ui.add_space(10.0);
     ui.vertical(|ui| {
-        ui.label(RichText::new("No slides yet").font(theme::semibold(14.0)));
-        ui.label(RichText::new("Add slides to build your path. A slide's outline is invisible in the show unless you give it a border.").size(12.0).color(p.text_muted));
+        ui.label(RichText::new("No slides yet").font(theme::semibold(theme::BODY)));
+        ui.label(RichText::new("Add slides to build your path. A slide's outline is invisible in the show unless you give it a border.").size(theme::SMALL).color(p.text_muted));
         ui.add_space(4.0);
         if ui
             .add(egui::Button::new(RichText::new(format!("{}  New slide…", icon::PLUS)).color(p.on_accent)).fill(p.accent).corner_radius(8))

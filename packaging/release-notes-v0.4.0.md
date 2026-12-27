@@ -24,6 +24,12 @@
 - **New slide by the path strip** used to add a slide of what you were looking at. That is now **From this view** in the window; Ctrl/⌘+Shift+F still does it at once.
 - **F** still draws an empty slide, and so does **Draw it** in the window.
 
+### Sharper text and tidier menus
+- **Real bold and medium text** in the editor: headings, section names and buttons now stand out from labels, and every text size comes from one small scale.
+- **A new Arrange menu** holds Group, Ungroup, Bring to front, Send to back, Align and distribute, and Arrange slides. They used to be in Edit, which is now half as long. Shortcuts are the same.
+- **Design check** moved from Edit to **View**, and the four shapes in Insert are under **Shape**.
+- **Every menu has the same rows:** an icon, the command, its shortcut on the right, and a tick for options that are on.
+
 ### Also new
 - **Switching themes** keeps labels on coloured shapes readable.
 - **AI assistants** can make infographics with `add_infographic` and change them with `restyle_infographic`. Run `glidedeck agent-setup` again to update the skill.

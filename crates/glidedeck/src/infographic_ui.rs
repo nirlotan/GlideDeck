@@ -212,7 +212,7 @@ pub fn infographic_window(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &e
     let mut elsewhere = None;
     let mut open = true;
     let mut chosen = None;
-    egui::Window::new(RichText::new(format!("{}  {title}", if new_slide { icon::FRAME_CORNERS } else { icon::SPARKLE })).font(theme::semibold(15.0)))
+    egui::Window::new(RichText::new(format!("{}  {title}", if new_slide { icon::FRAME_CORNERS } else { icon::SPARKLE })).font(theme::semibold(theme::TITLE)))
         .id(egui::Id::new("infographic-window"))
         .open(&mut open)
         .collapsible(false)
@@ -225,7 +225,7 @@ pub fn infographic_window(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &e
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(egui::vec2(LIST_WIDTH, height), egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.set_width(LIST_WIDTH);
-                    ui.label(RichText::new("Your list").font(theme::semibold(13.5)));
+                    ui.label(RichText::new("Your list").font(theme::semibold(theme::BODY)));
                     let icons_height = 34.0 * typed.bullets.len().clamp(1, 8).div_ceil(2) as f32 + 34.0;
                     let options = if matches!(d.target, Target::Convert { .. }) { 58.0 } else { 0.0 };
                     let field = (height - icons_height - options - 96.0).max(120.0);
@@ -238,10 +238,10 @@ pub fn infographic_window(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &e
                         }
                     });
                     ui.add_space(4.0);
-                    ui.label(RichText::new("One bullet per line. “Title: text” adds a sentence to a bullet, and a first line above the bullets is the heading.").size(11.5).color(p.text_muted));
+                    ui.label(RichText::new("One bullet per line. “Title: text” adds a sentence to a bullet, and a first line above the bullets is the heading.").size(theme::SMALL).color(p.text_muted));
                     if !typed.bullets.is_empty() {
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Icons, click to change").size(12.0).color(p.text_muted));
+                        ui.label(RichText::new("Icons, click to change").size(theme::SMALL).color(p.text_muted));
                         let icons = crate::icon_match::pick(&typed.bullets);
                         egui::Grid::new("infographic-icons").num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
                             for (i, (b, name)) in typed.bullets.iter().zip(&icons).enumerate().take(8) {
@@ -324,9 +324,9 @@ fn icon_button(ui: &mut egui::Ui, name: &str, title: &str, i: usize) -> egui::Re
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Change icon {}", i + 1)));
     ui.painter().rect_filled(rect, 7, if resp.hovered() { p.accent_soft } else { p.surface_alt });
     if let Some((_, glyph)) = glide_render::ICONS.iter().find(|(n, _)| *n == name) {
-        ui.painter().text(rect.left_center() + egui::vec2(16.0, 0.0), egui::Align2::CENTER_CENTER, glyph.to_string(), FontId::new(18.0, icon_family(IconStyle::Fill)), p.accent);
+        ui.painter().text(rect.left_center() + egui::vec2(16.0, 0.0), egui::Align2::CENTER_CENTER, glyph.to_string(), FontId::new(theme::HEADING, icon_family(IconStyle::Fill)), p.accent);
     }
-    let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), FontId::proportional(11.5), p.text);
+    let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), FontId::proportional(theme::SMALL), p.text);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 38.0);
     crate::bidi::split_rtl_sections(&mut job);
     let galley = ui.painter().layout_job(job);
@@ -370,7 +370,7 @@ fn style_card(
     }
     card_frame(ui, rect, misfit.is_none() && resp.hovered(), current);
     if let Some(why) = misfit {
-        let font = theme::semibold(12.5);
+        let font = theme::semibold(theme::SMALL);
         let galley = ui.painter().layout_no_wrap(why.reason(), font, p.text);
         let badge = egui::Rect::from_center_size(rect.center(), galley.size() + egui::vec2(20.0, 12.0));
         ui.painter().rect_filled(badge, 8, p.surface);
@@ -378,7 +378,7 @@ fn style_card(
     }
     let name = if current { format!("{}  (now)", style.label()) } else { style.label().to_owned() };
     let muted = misfit.is_some();
-    ui.label(RichText::new(name).font(theme::semibold(12.5)).color(if muted { p.text_muted } else { p.text }));
-    ui.label(RichText::new(style.blurb()).size(11.5).color(p.text_muted));
+    ui.label(RichText::new(name).font(theme::semibold(theme::SMALL)).color(if muted { p.text_muted } else { p.text }));
+    ui.label(RichText::new(style.blurb()).size(theme::SMALL).color(p.text_muted));
     if muted { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) }
 }

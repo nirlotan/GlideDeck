@@ -270,7 +270,7 @@ anyone can open in a browser. Nothing needs to be installed.
 - **Tables and charts:** **Insert → Table…** or **Chart…** (column, bar or line). They are
   groups of ordinary boxes and text in your theme's colours; **Edit table…** / **Edit chart
   data…** on the Design tab redraws them from the data.
-- **Groups:** **Edit → Group** (Ctrl/⌘+G) keeps objects together; double-click reaches one
+- **Groups:** **Arrange → Group** (Ctrl/⌘+G) keeps objects together; double-click reaches one
   member. Ungroup is Ctrl/⌘+Shift+G.
 - **Links:** give any object or text box a web address, an e-mail address or a slide number
   (**Edit → Add link…**). Links work in the show and the web page export; web addresses carry over to PowerPoint.

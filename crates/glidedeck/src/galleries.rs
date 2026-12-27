@@ -131,8 +131,8 @@ fn section_heading(ui: &mut egui::Ui, label: &str, count: usize) {
     let p = ui_theme::palette(ui.ctx());
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).font(ui_theme::semibold(13.5)));
-        ui.label(RichText::new(count.to_string()).size(11.5).color(p.text_muted));
+        ui.label(RichText::new(label).font(ui_theme::semibold(crate::theme::BODY)));
+        ui.label(RichText::new(count.to_string()).size(crate::theme::SMALL).color(p.text_muted));
     });
     ui.add_space(2.0);
 }
@@ -166,7 +166,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let theme = app.theme();
     let mut open = true;
     let mut picked: Option<String> = None;
-    egui::Window::new(RichText::new(format!("{}  Icons", icon::SHAPES)).font(ui_theme::semibold(15.0)))
+    egui::Window::new(RichText::new(format!("{}  Icons", icon::SHAPES)).font(ui_theme::semibold(crate::theme::TITLE)))
         .open(&mut open)
         .default_size([560.0, 560.0])
         .min_width(420.0)
@@ -185,7 +185,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                 for (label, q) in CATEGORIES {
                     let active = ip.query == q;
-                    if ui.selectable_label(active, RichText::new(label).size(12.0)).clicked() {
+                    if ui.selectable_label(active, RichText::new(label).size(crate::theme::SMALL)).clicked() {
                         ip.query = q.into();
                     }
                 }
@@ -216,7 +216,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
             let cell = 46.0;
             let cols = ((ui.available_width() / cell).floor() as usize).max(1);
             let rows = matches.len().div_ceil(cols);
-            ui.label(RichText::new(format!("{} icons · click to insert", matches.len())).size(11.5).color(p.text_muted));
+            ui.label(RichText::new(format!("{} icons · click to insert", matches.len())).size(crate::theme::SMALL).color(p.text_muted));
             egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, cell, rows, |ui, range| {
                 for row in range {
                     ui.horizontal(|ui| {
@@ -272,7 +272,7 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
     let p = ui_theme::palette(ctx);
     let ppp = ctx.pixels_per_point();
     let mut open = true;
-    egui::Window::new(RichText::new(format!("{}  Start from a template", icon::SQUARES_FOUR)).font(ui_theme::semibold(16.0)))
+    egui::Window::new(RichText::new(format!("{}  Start from a template", icon::SQUARES_FOUR)).font(ui_theme::semibold(crate::theme::TITLE)))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -300,9 +300,9 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
                                     egui::Image::new(egui::load::SizedTexture::new(tex, size)).corner_radius(10).paint_at(ui, rect);
                                 }
                                 card_frame(ui, rect, resp.hovered(), false);
-                                ui.label(RichText::new(t.label()).font(ui_theme::semibold(13.5)));
+                                ui.label(RichText::new(t.label()).font(ui_theme::semibold(crate::theme::BODY)));
                                 ui.allocate_ui_with_layout(egui::vec2(size.x, 32.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                                    ui.add(egui::Label::new(RichText::new(t.blurb()).size(11.5).color(p.text_muted)).wrap());
+                                    ui.add(egui::Label::new(RichText::new(t.blurb()).size(crate::theme::SMALL).color(p.text_muted)).wrap());
                                 });
                                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     out.push(Action::NewFromTemplate(t));
@@ -340,7 +340,7 @@ pub(crate) fn new_slide_tabs(ui: &mut egui::Ui, layouts: bool) -> Option<Action>
             (icon::LAYOUT, "Layouts", &SC_LAYOUTS, layouts, Action::ShowLayouts),
             (icon::SPARKLE, "Infographic from a list", &SC_INFOGRAPHIC, !layouts, Action::ShowInfographic),
         ] {
-            let text = RichText::new(format!("{glyph}  {label}")).font(ui_theme::semibold(13.0));
+            let text = RichText::new(format!("{glyph}  {label}")).font(ui_theme::semibold(crate::theme::BODY));
             if ui.add(egui::Button::selectable(current, text)).on_hover_text(crate::shell::key_text(&ctx, tip)).clicked() && !current {
                 out = Some(action);
             }
@@ -367,7 +367,7 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
     let theme = app.theme();
     let mut open = true;
     let mut elsewhere = None;
-    egui::Window::new(RichText::new(format!("{}  New slide", icon::FRAME_CORNERS)).font(ui_theme::semibold(15.0)))
+    egui::Window::new(RichText::new(format!("{}  New slide", icon::FRAME_CORNERS)).font(ui_theme::semibold(crate::theme::TITLE)))
         .id(egui::Id::new("layouts-window"))
         .open(&mut open)
         .collapsible(false)
@@ -404,7 +404,7 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
                                     egui::Image::new(egui::load::SizedTexture::new(tex, size)).corner_radius(8).paint_at(ui, rect);
                                 }
                                 card_frame(ui, rect, resp.hovered(), false);
-                                ui.label(RichText::new(kind.label()).size(12.5));
+                                ui.label(RichText::new(kind.label()).size(crate::theme::SMALL));
                                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     out.push(Action::InsertLayout(kind));
                                 }
@@ -476,7 +476,7 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
     let mut fix: Option<Fix> = None;
     let mut fix_all = false;
     let mut show: Option<(Option<String>, Option<usize>)> = None;
-    egui::Window::new(RichText::new(format!("{}  Design check", icon::SEAL_CHECK)).font(ui_theme::semibold(15.0)))
+    egui::Window::new(RichText::new(format!("{}  Design check", icon::SEAL_CHECK)).font(ui_theme::semibold(crate::theme::TITLE)))
         .open(&mut open)
         .default_size([440.0, 420.0])
         .collapsible(false)
@@ -486,7 +486,7 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                 ui.add_space(12.0);
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new(icon::SEAL_CHECK).size(40.0).color(p.accent));
-                    ui.label(RichText::new("Looking sharp").font(ui_theme::semibold(15.0)));
+                    ui.label(RichText::new("Looking sharp").font(ui_theme::semibold(crate::theme::TITLE)));
                     ui.label(RichText::new("No contrast, readability or consistency issues found.").color(p.text_muted));
                 });
                 return;
@@ -511,9 +511,9 @@ pub fn design_check_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                                 Level::Suggestion => (icon::LIGHTBULB, p.accent),
                             };
                             ui.label(RichText::new(glyph).size(16.0).color(color));
-                            ui.label(RichText::new(&issue.title).font(ui_theme::semibold(13.0)));
+                            ui.label(RichText::new(&issue.title).font(ui_theme::semibold(crate::theme::BODY)));
                         });
-                        ui.label(RichText::new(&issue.detail).size(12.0).color(p.text_muted));
+                        ui.label(RichText::new(&issue.detail).size(crate::theme::SMALL).color(p.text_muted));
                         ui.horizontal(|ui| {
                             if (issue.target.is_some() || issue.step.is_some()) && ui.small_button(format!("{}  Show", icon::EYE)).clicked() {
                                 show = Some((issue.target.clone(), issue.step));

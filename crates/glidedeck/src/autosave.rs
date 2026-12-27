@@ -320,7 +320,7 @@ pub fn recover_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
                                 Some(f) => f.display().to_string(),
                                 None => "Never saved".into(),
                             };
-                            ui.label(egui::RichText::new(format!("{place} · changed {}", ago(r.meta.saved, now))).size(11.5).color(p.text_muted));
+                            ui.label(egui::RichText::new(format!("{place} · changed {}", ago(r.meta.saved, now))).size(crate::theme::SMALL).color(p.text_muted));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button("Discard").on_hover_text("Delete this recovery copy").clicked() {

@@ -260,11 +260,11 @@ as the editor does.
 - **Text styles**: Insert → Title / Heading / Body, or select text and pick a role in
   Design tab → Text (Title, Heading, Subtitle, Body, Caption, Quote). Styled text follows theme changes.
 - **Smart guides**: while dragging, edges and centres snap to nearby objects and red guide
-  lines appear. Hold Alt to move freely. **Align & distribute** is in Design tab → Arrange (or Edit → Align and distribute); with a
+  lines appear. Hold Alt to move freely. **Align & distribute** is in Design tab → Arrange (or Arrange → Align and distribute); with a
   single object selected, it aligns to the frame that contains it.
 - **Effects** (Design tab → Effects, with the object selected): soft, lifted or crisp drop shadows,
   two-colour gradient fills, and rounded or circular masks for images.
-- **Design check** (Design tab → Review, with nothing selected, or Edit → Design check): flags low-contrast text (WCAG), text too small to
+- **Design check** (Design tab → Review, with nothing selected, or View → Design check): flags low-contrast text (WCAG), text too small to
   read on its slide, empty slides, missing or low-resolution images, and too many fonts.
   Each issue has a *Show* button, and most have a one-click *Fix* (or *Fix all*).
 
@@ -478,7 +478,7 @@ The import is unsaved until you save it; Save As stores its pictures next to the
 
 ### Arranging slides
 
-The **Arrange** button on the path strip (or **Edit → Arrange slides…**) moves every slide on
+The **Arrange** button on the path strip (or **Arrange → Arrange slides…**) moves every slide on
 the path into a new layout. Each slide's content moves and turns with it, and the order of
 the path stays the same. The dialog draws each arrangement live for your number of slides:
 
