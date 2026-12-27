@@ -294,10 +294,10 @@ pub fn tool_rail(app: &mut GlideDeckApp, ui: &mut egui::Ui) -> Vec<Action> {
         }
         divider(ui);
         // Slides.
-        if rail_button(ui, icon::FRAME_CORNERS, "Slide", "Draw a slide", app.tool == Tool::Frame).on_hover_text("Slide: drag on the canvas to draw a new slide (F)").clicked() {
-            out.push(Action::SetTool(Tool::Frame));
-        }
-        if rail_button(ui, icon::LAYOUT, "Layouts", "Layouts", app.show_layouts).on_hover_text(format!("Add a ready-made slide ({})", key_text(&ctx, &SC_LAYOUTS))).clicked() {
+        if rail_button(ui, icon::FRAME_CORNERS, "Slide", "Add a slide", app.show_layouts || app.tool == Tool::Frame)
+            .on_hover_text(format!("New slide: a layout, or an infographic from your list ({}). Press F to draw one.", key_text(&ctx, &SC_LAYOUTS)))
+            .clicked()
+        {
             out.push(Action::ShowLayouts);
         }
         divider(ui);
@@ -385,10 +385,10 @@ fn slide_tab(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Action>) {
     let p = theme::palette(ui.ctx());
     let Some(index) = app.current_step.filter(|i| *i < app.doc.path.len()) else {
         card(ui, "Slide", |ui| {
-            ui.label(RichText::new("Pick a slide in the strip below, or make the first one from what you see now.").color(p.text_muted));
+            ui.label(RichText::new("Pick a slide in the strip below, or add the first one.").color(p.text_muted));
             ui.add_space(6.0);
-            if wide_button(ui, icon::PLUS, "New slide from this view", true, true).clicked() {
-                out.push(Action::FrameFromView);
+            if wide_button(ui, icon::PLUS, "New slide…", true, true).clicked() {
+                out.push(Action::ShowLayouts);
             }
         });
         return;
@@ -608,9 +608,11 @@ fn commands(app: &GlideDeckApp, ctx: &egui::Context) -> Vec<Command> {
     add(icon::PLAY, "Present from the start", "show play slideshow", sc(&SHOWN_PRESENT), Action::Present { from_start: true });
     add(icon::MONITOR_PLAY, "Present from this slide", "show play", sc(&SHOWN_PRESENT_HERE), Action::Present { from_start: false });
     add(icon::PRESENTATION_CHART, "Presenter view", "notes timer", sc(&SHOWN_PRESENTER), Action::PresenterView { from_start: false });
-    add(icon::SELECTION, "New slide from this view", "frame add", sc(&SC_FRAME_VIEW), Action::FrameFromView);
-    add(icon::FRAME_CORNERS, "Draw a slide", "frame tool", Some("F".into()), Action::SetTool(Tool::Frame));
-    add(icon::LAYOUT, "Add a slide layout", "layouts insert", sc(&SC_LAYOUTS), Action::ShowLayouts);
+    add(icon::SELECTION, "Empty slide from this view", "new frame add", sc(&SC_FRAME_VIEW), Action::FrameFromView);
+    add(icon::FRAME_CORNERS, "Draw an empty slide", "new frame tool", Some("F".into()), Action::SetTool(Tool::Frame));
+    add(icon::LAYOUT, "New slide", "layouts insert add", sc(&SC_LAYOUTS), Action::ShowLayouts);
+    add(icon::SPARKLE, "New infographic from a list", "make bullets smartart visual style layout slide", sc(&SC_INFOGRAPHIC), Action::ShowInfographic);
+    add(icon::SPARKLE, "Turn selection into an infographic, or change its style", "bullets list restyle smartart convert", None, Action::EditInfographic);
     add(icon::PATH, "Arrange slides (spiral, orbits, carousel…)", "path rearrange tree tunnel", None, Action::ShowArrange);
     add(icon::SQUARES_FOUR, "New from a template", "templates start", None, Action::ShowTemplates);
     add(icon::TEXT_H_ONE, "Insert a title", "text heading", None, Action::InsertText(TextRole::Title));
@@ -838,7 +840,7 @@ pub fn shortcuts_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         ("V H F R O T L A".into(), "Select, Hand, Slide, Rectangle, Ellipse, Text, Line, Arrow"),
         ("Drag with a tool".into(), "Draw the object"),
         (format!("{alt} while drawing a slide"), "Free shape instead of 16:9"),
-        (cmd(&SC_FRAME_VIEW), "New slide from this view"),
+        (cmd(&SC_FRAME_VIEW), "Empty slide from this view"),
         (if MAC { "Page Up / Page Down (Fn+↑ / Fn+↓)".into() } else { "Page Up / Page Down".into() }, "Previous / next slide"),
         (if MAC { cmd(&SC_PRESENT_MAC) + " / " + &cmd(&SC_PRESENT_HERE_MAC) + "  (or F5 / Shift+F5)" } else { cmd(&SC_PRESENT) + " / " + &cmd(&SC_PRESENT_HERE) }, "Present from start / current slide"),
         (cmd(&SHOWN_PRESENTER), "Presenter view: notes, next slide, timer"),
@@ -847,7 +849,8 @@ pub fn shortcuts_window(app: &mut GlideDeckApp, ctx: &egui::Context) {
         (cmd(&SC_CUT) + " " + &cmd(&SC_COPY) + " " + &cmd(&SC_PASTE), "Cut, copy, paste (images & files too)"),
         (cmd(&SC_INSERT_IMAGE), "Insert image"),
         (cmd(&SC_ICONS), "Icon library"),
-        (cmd(&SC_LAYOUTS), "Slide layouts"),
+        (cmd(&SC_LAYOUTS), "New slide"),
+        (cmd(&SC_INFOGRAPHIC), "New infographic from a list"),
         (format!("{alt} while dragging"), "Move without smart-guide snapping"),
         (cmd(&SC_DUPLICATE), "Duplicate"),
         (cmd(&SC_GROUP) + " / " + &cmd(&SC_UNGROUP), "Group / ungroup"),

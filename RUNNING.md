@@ -102,7 +102,7 @@ The window has a **top bar**, a **tool rail** on the left, the canvas in the mid
   this slide and Presenter view.
 - **Command search** (Ctrl/⌘+K, or click **Search or run a command**): type a few letters,
   then pick a command or a slide.
-- **Tool rail:** labelled buttons in four groups: Select and Hand · Slide and Layouts · Text,
+- **Tool rail:** labelled buttons in four groups: Select and Hand · Slide · Text,
   Box, Ellipse, Line, Arrow and Icons · Picture and Video. Templates are under
   **File → New from template…**.
 - **Side panel**, with three tabs. **Slide** is the current stop on the path: its camera
@@ -110,7 +110,7 @@ The window has a **top bar**, a **tool rail** on the left, the canvas in the mid
   selection, or the deck's title, theme, fonts and canvas background when nothing is
   selected. **Animate** adds and edits animations.
 - **Path strip:** every stop as a thumbnail, with the camera move and its duration between
-  stops, and `+` and **Arrange** at its left end.
+  stops, and **New slide** and **Arrange** at its left end.
 
 The zoom control floats at the bottom right of the canvas, and short messages appear at the
 bottom centre. The app follows your system's light/dark setting; **View → Appearance** and
@@ -147,10 +147,12 @@ runs straight from the disk image. GlideDeck makes no other network requests.
 
 ### Slides are frames
 
-- Pick the **Slide** tool on the tool rail (`F`), then drag on the canvas to draw a 16:9
-  slide frame (hold Alt, or Option on a Mac, for any aspect ratio). Click instead of dragging to get a default-sized
-  frame. **New slide from this view** (Ctrl/⌘+Shift+F, or `+` on the path strip) frames
-  exactly what you're looking at.
+- **Slide** on the tool rail, **New slide** on the path strip or Insert → New slide…
+  (Ctrl/⌘+Shift+L) opens the **New slide** window. It has two tabs, **Layouts** and
+  **Infographic from a list**, and two ways to add an empty slide:
+  - **Draw it** (`F`): drag on the canvas to draw a 16:9 slide frame (hold Alt, or Option on a
+    Mac, for any aspect ratio). Click instead of dragging to get a default-sized frame.
+  - **From this view** (Ctrl/⌘+Shift+F) frames exactly what you're looking at.
 - Each new frame is added to the presentation path and appears as a slide thumbnail.
   Drag thumbnails to reorder them; right-click for Present from here, Duplicate, Move
   earlier, Move later or Remove from path. Click a thumbnail to fly there; PageUp/PageDown step through slides.
@@ -232,7 +234,7 @@ as the editor does.
   previous theme moves to the matching colour in the new one. Colours you picked by hand
   are left alone. Theme colours also appear as one-click swatches next to every colour
   picker.
-- **Slide layouts** (Layouts on the tool rail, or Insert → Slide layout…, Ctrl/⌘+Shift+L): 20 layouts in four groups.
+- **Slide layouts** (the **Layouts** tab of the New slide window, Ctrl/⌘+Shift+L): 20 layouts in four groups.
   - **Basics**: Title, Section, Quote, Big number, Image + text, Agenda.
   - **Grids**: Three points, Comparison, Quadrants, Bento grid, Dashboard, Team.
   - **Diagrams**: Hub & spokes, Cycle, Venn, Pyramid.
@@ -240,6 +242,18 @@ as the editor does.
 
   Each one is added as a new frame next to the current slide, styled by the theme, and
   added to the path.
+- **Infographics from a list** (the **Infographic from a list** tab of the New slide window,
+  Ctrl/⌘+Shift+B): type or paste 2 to 8 points, one per line, and click a style to add the slide.
+  `Title: text` gives a point a title and a sentence, and a first line above the bullets is the
+  heading. A style that can't hold the list is dimmed and says why.
+  - **Steps and growth**: Metro line, Skyline.
+  - **Parts and topics**: Bloom, Sunrise, Folders.
+  - **Figures, words and priorities**: Number wall, Poster, Bubbles.
+  - **In order, all equal**: Chapters, Chain, Switchback.
+
+  Icons are picked from your words; click one in the window to change it. With an infographic
+  selected, **Change infographic…** in the Design tab switches the style or edits the list. With a
+  text box of two or more lines selected, **Turn into infographic…** converts it.
 - **Icons** (Icons on the tool rail, or Insert → Icon…, Ctrl/⌘+Shift+K): about 1,500 Phosphor icons in Light, Regular,
   Bold and Fill weights, with search and categories. Icons are true vectors: crisp at any
   zoom, recolourable, and exported to PowerPoint as editable vector shapes.
@@ -395,6 +409,8 @@ editable in Design tab → Layout.
 | Rotate view | Alt/⌥ + wheel · `[` and `]` (±15°) |
 | Fit everything / zoom to selection / reset | `Home` or Ctrl/⌘+`1` · Ctrl/⌘+`2` · Ctrl/⌘+`0` |
 | Tools | `V` select · `H` hand · `F` slide · `R` rectangle · `O` ellipse · `L` line · `A` arrow · `T` text |
+| New slide · infographic from a list | Ctrl/⌘ + Shift + `L` · Ctrl/⌘ + Shift + `B` |
+| Empty slide from this view | Ctrl/⌘ + Shift + `F` |
 | Lines and arrows | Drag with the tool; an end dropped on an object stays attached. Shift = 15° steps. Drag an end handle to re-attach |
 | Group / ungroup | Ctrl/⌘ + `G` · Ctrl/⌘ + Shift + `G` (double-click reaches one member) |
 | Copy style / paste style | Ctrl/⌘ + Alt/⌥ + `C` / `V` |

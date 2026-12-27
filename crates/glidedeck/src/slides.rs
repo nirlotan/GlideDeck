@@ -3,7 +3,7 @@
 //! Thumbnails are rendered by the same GPU canvas renderer and refreshed when
 //! the document changes.
 
-use crate::app::{Action, GlideDeckApp, SC_FRAME_VIEW};
+use crate::app::{Action, GlideDeckApp, SC_LAYOUTS};
 use crate::theme::{self, icon};
 use eframe::egui::{self, Color32, RichText, Sense, StrokeKind};
 use eframe::wgpu;
@@ -121,9 +121,9 @@ pub fn path_strip(app: &mut GlideDeckApp, ui: &mut egui::Ui, frame: &eframe::Fra
             };
             ui.label(RichText::new(stops).size(11.5).color(p.text_muted));
             ui.add_space(6.0);
-            let new_tip = format!("New slide from the current view ({})", crate::shell::key_text(ui.ctx(), &SC_FRAME_VIEW));
-            if strip_button(ui, icon::PLUS, "New slide", false, true).on_hover_text(new_tip).clicked() {
-                out.push(Action::FrameFromView);
+            let new_tip = format!("New slide: a layout, or an infographic from your list ({})", crate::shell::key_text(ui.ctx(), &SC_LAYOUTS));
+            if strip_button(ui, icon::PLUS, "New slide", app.show_layouts, true).on_hover_text(new_tip).clicked() {
+                out.push(Action::ShowLayouts);
             }
             if strip_button(ui, icon::PATH, "Arrange", app.arrange_dialog.is_some(), n > 0)
                 .on_hover_text("Arrange slides: spiral, orbits, tree, zoom tunnel, carousel…")
@@ -333,13 +333,13 @@ fn empty_state(ui: &mut egui::Ui, out: &mut Vec<Action>) {
     ui.add_space(10.0);
     ui.vertical(|ui| {
         ui.label(RichText::new("No slides yet").font(theme::semibold(14.0)));
-        ui.label(RichText::new("Draw slides on the canvas to build your path. A slide's outline is invisible in the show unless you give it a border.").size(12.0).color(p.text_muted));
+        ui.label(RichText::new("Add slides to build your path. A slide's outline is invisible in the show unless you give it a border.").size(12.0).color(p.text_muted));
         ui.add_space(4.0);
         if ui
-            .add(egui::Button::new(RichText::new(format!("{}  New slide from this view", icon::PLUS)).color(p.on_accent)).fill(p.accent).corner_radius(8))
+            .add(egui::Button::new(RichText::new(format!("{}  New slide…", icon::PLUS)).color(p.on_accent)).fill(p.accent).corner_radius(8))
             .clicked()
         {
-            out.push(Action::FrameFromView);
+            out.push(Action::ShowLayouts);
         }
     });
 }

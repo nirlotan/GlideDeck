@@ -95,6 +95,17 @@ fn size_row(ui: &mut egui::Ui, w: &mut f64, h: &mut f64) {
     ui.end_row();
 }
 
+/// What the selection can do with infographics: card title, button and note.
+fn infographic_offer(app: &GlideDeckApp) -> Option<(&'static str, &'static str, &'static str)> {
+    if crate::infographic_ui::selected_infographic(app).is_some() {
+        Some(("Infographic", "Change infographic…", "Switch the style or edit the list. Changes made on the slide are kept."))
+    } else if crate::infographic_ui::selected_list(app).is_some() {
+        Some(("List", "Turn into infographic…", "Shows these lines as shapes, icons and big type."))
+    } else {
+        None
+    }
+}
+
 /// Property cards for the selection (the top of the Design tab).
 pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     let p = theme::palette(ui.ctx());
@@ -117,6 +128,14 @@ pub fn selection_cards(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut 
                 actions.push(Action::EditSmart);
             }
             ui.label(RichText::new("Double-click a part to change just that part.").size(11.5).color(p.text_muted));
+        });
+    }
+    if let Some((title, button, note)) = infographic_offer(app) {
+        card(ui, title, |ui| {
+            if crate::shell::wide_button(ui, icon::SPARKLE, button, true, true).clicked() {
+                actions.push(Action::EditInfographic);
+            }
+            ui.label(RichText::new(note).size(11.5).color(p.text_muted));
         });
     }
     if app.selection.len() == 1 {
@@ -674,6 +693,7 @@ fn element_panel(app: &mut GlideDeckApp, ui: &mut egui::Ui, actions: &mut Vec<Ac
     if change_icon {
         app.icon_picker.open = true;
         app.icon_picker.replace = Some(id.clone());
+        app.icon_picker.bullet = None;
     }
 
     // Whole-box text formatting (while editing in place, the floating bar does this).

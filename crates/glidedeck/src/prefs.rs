@@ -182,7 +182,7 @@ enum Spot {
 
 const TOUR: [(Spot, &str, &str); 6] = [
     (Spot::Whole, "Welcome to GlideDeck", "Your presentation is one big canvas. Slides are frames on it, and the show flies a camera from one frame to the next."),
-    (Spot::Rail, "Draw with the tools", "Pick a tool and drag on the canvas: slides, text, boxes, lines and arrows. Pictures, icons and video are here too."),
+    (Spot::Rail, "Add slides and objects", "Slide opens ready-made layouts, and turns a list you type into an infographic. Pick text, a box, a line or an arrow and drag on the canvas to draw it."),
     (Spot::Canvas, "Move around", "Scroll to zoom and hold Space while dragging to pan. Right-click an object, or the empty canvas, for the things you can do there."),
     (Spot::Strip, "The path", "The strip lists your slides in the order the show visits them. Drag one to change the order, click one to go there."),
     (Spot::Side, "Slide, Design, Animate", "Camera moves and speaker notes for the slide, colors and sizes for what you selected, and animations inside a slide."),

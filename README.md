@@ -104,6 +104,8 @@ Dark or light, the layout is the same.
   exactly as GlideDeck does: every camera move, animation, parallax layer and effect.
 - **Bring slides to life.** Make text and pictures appear, take the spotlight and leave, with
   a click or automatically. **Auto-animate** does a whole slide at once.
+- **Turn a list into an infographic.** Type or paste your bullets and pick one of eleven styles,
+  drawn with your words, your theme and matching icons. Change the style later without retyping.
 - **Draw the diagram, not just the slide.** Lines, arrows and connectors that stay attached
   when you move things, groups, tables, and charts you edit as numbers.
 - **Find anything in two keystrokes.** **Ctrl/⌘+K** opens the command search: type a few
@@ -133,8 +135,9 @@ Dark or light, the layout is the same.
    see what's possible. Press → to move on and **Esc** to stop.
 2. **Start your own.** Use **File → New from template** (try **Carousel**), or
    **File → Import PowerPoint…**.
-3. **Edit.** Double-click any text to change it. Add slides with **Layouts** on the tool rail
-   at the left, or press **F** and drag to draw a new slide (a *frame*) anywhere on the canvas.
+3. **Edit.** Double-click any text to change it. Add slides with **Slide** on the tool rail
+   at the left (Ctrl/⌘+Shift+L): pick a layout, or turn a list into an infographic. Or press **F**
+   and drag to draw an empty slide (a *frame*) anywhere on the canvas.
    To find any command, press **Ctrl+K** (**⌘K** on a Mac) and type a few letters.
 4. **Write your speaker notes** in the **Slide** tab of the side panel, under **Speaker notes**.
 5. **Make it move.**
@@ -245,6 +248,12 @@ anyone can open in a browser. Nothing needs to be installed.
   keeping the colours you picked by hand.
 - **20 slide layouts**, such as title, agenda, three points, comparison, dashboard, team,
   timeline, process, Venn and hub & spokes.
+- **Infographics from a list:** type or paste a list (**New slide → Infographic from a list**, or
+  Ctrl/⌘+Shift+B) and see it live in eleven styles: metro line, bloom, sunrise, skyline,
+  folders, number wall, poster and bubbles, plus chapters, chain and switchback, which keep the
+  order but give every point the same weight. They use your theme's colours and fonts, and icons
+  are picked from your words. An existing text box can be turned into one too, and
+  **Change infographic…** on the Design tab switches the style later without retyping.
 - **1,500 vector icons**, soft shadows, gradients, image masks, and smart guides as you drag.
 - **Design check** finds low-contrast or too-small text, empty slides and low-resolution
   images, with one-click fixes.
@@ -303,7 +312,7 @@ anyone can open in a browser. Nothing needs to be installed.
 | | |
 |---|---|
 | ![Themes and dark mode](docs/screenshots/design-dark.png) **Themes, path strip and dark mode** | ![Templates](docs/screenshots/templates.png) **Start from a template** |
-| ![Slide layouts](docs/screenshots/layouts.png) **Ready-made slide layouts** | ![Icon library](docs/screenshots/icons.png) **1,500 vector icons** |
+| ![Slide layouts](docs/screenshots/layouts.png) **New slide: layouts, or an infographic from a list** | ![Icon library](docs/screenshots/icons.png) **1,500 vector icons** |
 | ![Editing text in place](docs/screenshots/text-editing.png) **Edit text in place, with bullets and numbering** | ![Design check](docs/screenshots/design-check.png) **Design check with one-click fixes** |
 | ![Presenting](docs/screenshots/present.png) **Fullscreen presenting** | |
 

@@ -141,6 +141,10 @@ pub enum Action {
     ShowIcons,
     ShowTemplates,
     ShowLayouts,
+    /// Opens (or closes) the bullets-to-infographic window.
+    ShowInfographic,
+    /// Opens it on the selected text box or infographic slide.
+    EditInfographic,
     ToggleDesignCheck,
     InsertLayout(LayoutKind),
     NewFromTemplate(Template),
@@ -246,6 +250,7 @@ pub const SC_COPY: KeyboardShortcut = sc(Modifiers::COMMAND, Key::C);
 pub const SC_PASTE: KeyboardShortcut = sc(Modifiers::COMMAND, Key::V);
 pub const SC_ICONS: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::K);
 pub const SC_LAYOUTS: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::L);
+pub const SC_INFOGRAPHIC: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::B);
 pub const SC_PALETTE: KeyboardShortcut = sc(Modifiers::COMMAND, Key::K);
 pub const SC_GROUP: KeyboardShortcut = sc(Modifiers::COMMAND, Key::G);
 pub const SC_UNGROUP: KeyboardShortcut = sc(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
@@ -349,6 +354,10 @@ pub struct GlideDeckApp {
     pub tour: Option<usize>,
     /// The table or chart dialog, while open.
     pub smart_dialog: Option<crate::smart_ui::SmartDialog>,
+    /// The bullets-to-infographic window, while open.
+    pub infographic: Option<crate::infographic_ui::InfographicDialog>,
+    /// A list typed there, kept while the layouts tab is shown instead.
+    pub infographic_draft: Option<crate::infographic_ui::InfographicDialog>,
     pub spelling: crate::spell::Spelling,
     /// The menu bar at the top of the screen (macOS).
     pub native_menu: crate::native_menu::NativeMenu,
@@ -447,6 +456,8 @@ impl GlideDeckApp {
             prefs,
             show_prefs: false,
             smart_dialog: None,
+            infographic: None,
+            infographic_draft: None,
             spelling: Default::default(),
             native_menu: Default::default(),
             ui_rects: Default::default(),
@@ -494,11 +505,11 @@ impl GlideDeckApp {
         self.focus_text_editor = true;
     }
 
-    /// Adds a pre-designed slide next to the current one (or in view) and flies there.
-    pub fn insert_layout(&mut self, kind: LayoutKind) {
-        let theme = self.theme();
-        let anchor = self.current_step.and_then(|i| self.doc.step_frame(i)).cloned();
-        let (center, width, rotation) = match &anchor {
+    /// Where a new slide goes: next to the current one, or in view.
+    /// Center, width and rotation.
+    pub fn new_slide_slot(&self) -> (DVec2, f64, f64) {
+        let anchor = self.current_step.and_then(|i| self.doc.step_frame(i));
+        match anchor {
             Some(f) => crate::layouts::slot_after(&self.doc, f),
             None => {
                 let vp = self.viewport();
@@ -506,7 +517,13 @@ impl GlideDeckApp {
                 let rotation = self.camera.rotation.to_degrees();
                 (crate::layouts::free_spot(&self.doc, self.camera.center, w, rotation), w, rotation)
             }
-        };
+        }
+    }
+
+    /// Adds a pre-designed slide next to the current one (or in view) and flies there.
+    pub fn insert_layout(&mut self, kind: LayoutKind) {
+        let theme = self.theme();
+        let (center, width, rotation) = self.new_slide_slot();
         let id = crate::design::place_layout(&mut self.doc, kind, &theme, center, width, rotation);
         self.insert_step(&id);
         if let Some(i) = self.current_step {
@@ -961,9 +978,19 @@ impl GlideDeckApp {
             Action::ShowIcons => {
                 self.icon_picker.open = true;
                 self.icon_picker.replace = None;
+                self.icon_picker.bullet = None;
             }
             Action::ShowTemplates => self.show_templates = true,
-            Action::ShowLayouts => self.show_layouts = !self.show_layouts,
+            Action::ShowLayouts => {
+                self.show_layouts = !self.show_layouts;
+                crate::infographic_ui::put_aside(self);
+            }
+            Action::ShowInfographic => crate::infographic_ui::toggle(self),
+            Action::EditInfographic => {
+                if !crate::infographic_ui::open_selected(self) {
+                    self.notify(ctx, "Select an infographic slide, or a text box with two or more lines");
+                }
+            }
             Action::ToggleDesignCheck => self.design_check.open = !self.design_check.open,
             Action::InsertLayout(kind) => self.insert_layout(kind),
             Action::NewFromTemplate(t) => self.new_from_template(t),
@@ -1344,6 +1371,10 @@ impl GlideDeckApp {
                     _ => {}
                 }
             }
+            // Before Bold, which would also take it.
+            if i.consume_shortcut(&SC_INFOGRAPHIC) {
+                actions.push(Action::ShowInfographic);
+            }
             use crate::textformat::TextFormat as F;
             for (s, f) in [
                 (SC_BOLD, F::Bold),
@@ -1633,6 +1664,7 @@ impl eframe::App for GlideDeckApp {
         crate::prefs::tour(self, &ctx);
         let mut more = crate::galleries::template_gallery(self, &ctx, frame);
         more.extend(crate::galleries::layout_gallery(self, &ctx, frame));
+        crate::infographic_ui::infographic_window(self, &ctx, frame);
         for a in more {
             self.perform(&ctx, a);
         }

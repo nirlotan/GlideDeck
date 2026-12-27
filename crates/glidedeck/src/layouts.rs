@@ -3,6 +3,7 @@
 //! share with them.
 
 use glam::DVec2;
+use glide_core::theme::ink_on;
 use glide_core::{
     Aabb, Color, Document, Element, ElementKind, EllipseShape, Frame, Icon, IconStyle, ListStyle, RectShape, Shadow, Stroke, TextAlign,
     TextRole, Theme, Transform,
@@ -187,227 +188,272 @@ pub(crate) fn connector(a: DVec2, b: DVec2, width: f64, color: Color) -> Element
     named(rect(d.length(), width, width / 2.0, color), "Connector", turned(mid.x, mid.y, d.to_angle().to_degrees()))
 }
 
+/// Every layout and infographic keeps to these left and right margins,
+/// unless it fills the slide.
+pub(crate) const LEFT: f64 = -720.0;
+pub(crate) const RIGHT: f64 = 720.0;
+
+/// A faint fill that text can sit on. A tint of the heading color rather than
+/// of an accent: it stays readable when the slide moves between a light and a
+/// dark theme, and leaves the accent to the one thing that matters.
+pub(crate) fn wash(theme: &Theme, alpha: u8) -> Color {
+    tint(theme.heading, alpha)
+}
+
+/// A large figure. Always in the body font: many serif fonts have old-style
+/// figures, which dance around the line when set this big.
+pub(crate) fn figure(theme: &Theme, content: &str, size: f64, align: TextAlign, wrap: Option<f64>, color: Option<Color>) -> ElementKind {
+    let mut kind = text(theme, TextRole::Body, content, Some(size), align, wrap);
+    if let ElementKind::Text(t) = &mut kind {
+        t.weight = 800;
+        t.line_height = 1.0;
+        if let Some(c) = color {
+            t.color = c;
+        }
+    }
+    kind
+}
+
+/// A label on an accent-colored shape. It keeps its role, and with it its
+/// font; its color follows the shape's when the theme changes.
+fn inked(mut kind: ElementKind, fill: Color) -> ElementKind {
+    if let ElementKind::Text(t) = &mut kind {
+        t.color = ink_on(fill);
+    }
+    kind
+}
+
+/// A layout being drawn. Positions are those of the left edge and the middle
+/// of a line, so that everything lines up on the left.
+struct Page<'a> {
+    theme: &'a Theme,
+    out: Vec<Element>,
+}
+
+impl Page<'_> {
+    fn put(&mut self, name: &str, kind: ElementKind, x: f64, y: f64) {
+        self.out.push(named(kind, name, at(x, y)));
+    }
+
+    /// Text in a box `w` wide.
+    #[allow(clippy::too_many_arguments)]
+    fn text(&mut self, name: &str, role: TextRole, content: &str, size: f64, x: f64, y: f64, w: f64) {
+        let mut kind = text(self.theme, role, content, Some(size), TextAlign::Left, Some(w));
+        if let (ElementKind::Text(t), TextRole::Heading) = (&mut kind, role) {
+            t.weight = 700;
+            t.line_height = 1.1;
+        }
+        self.put(name, kind, x + w / 2.0, y);
+    }
+
+    /// The slide's heading, in the same place on every layout.
+    fn heading(&mut self, content: &str) {
+        self.text("Heading", TextRole::Heading, content, 68.0, LEFT, -362.0, RIGHT - LEFT);
+    }
+
+    /// A figure whose own edge, not the space around it, is at `x`.
+    #[allow(clippy::too_many_arguments)]
+    fn figure(&mut self, name: &str, content: &str, size: f64, x: f64, y: f64, w: f64, color: Option<Color>) {
+        self.put(name, figure(self.theme, content, size, TextAlign::Left, Some(w), color), x - size * 0.05 + w / 2.0, y);
+    }
+
+    fn icon(&mut self, name: &str, glyph: &str, size: f64, x: f64, y: f64, color: Color) {
+        self.put(name, icon(glyph, size, color, IconStyle::Fill), x + size / 2.0, y);
+    }
+
+    /// A filled box by its top-left corner.
+    #[allow(clippy::too_many_arguments)]
+    fn block(&mut self, name: &str, x: f64, y: f64, w: f64, h: f64, radius: f64, fill: Color) {
+        self.put(name, rect(w, h, radius, fill), x + w / 2.0, y + h / 2.0);
+    }
+
+    /// A hairline between parts.
+    fn rule(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        self.block("Divider", x, y, w.max(2.0), h.max(2.0), 0.0, tint(self.theme.heading, 0x46));
+    }
+
+    /// A raised card for a grid of tiles.
+    #[allow(clippy::too_many_arguments)]
+    fn tile(&mut self, name: &str, x: f64, y: f64, w: f64, h: f64) {
+        self.out.push(shadowed(named(card(self.theme, w, h), name, at(x + w / 2.0, y + h / 2.0)), Shadow::soft()));
+    }
+}
+
 /// The content of a layout in layout-local coordinates (frame excluded).
+///
+/// They share one design: headings top left, one accent for what matters
+/// most, and hairlines and space rather than boxes to keep things apart.
 pub fn layout_elements(kind: LayoutKind, theme: &Theme) -> Vec<Element> {
-    let a = theme.accents;
-    let mut v = Vec::new();
+    let accent = theme.accents[0];
+    let accent_text = theme.accent_text();
+    let ink = theme.heading;
+    let mut p = Page { theme, out: Vec::new() };
+    // `n` columns across the slide with `gap` between them: left edge and width.
+    let column = |i: usize, n: usize, gap: f64| {
+        let w = (RIGHT - LEFT + gap) / n as f64 - gap;
+        (LEFT + (w + gap) * i as f64, w)
+    };
     match kind {
         LayoutKind::Title => {
-            v.push(named(text(theme, TextRole::Title, "Your big idea", Some(120.0), TextAlign::Center, None), "Title", at(0.0, -60.0)));
-            v.push(named(rect(140.0, 10.0, 5.0, a[0]), "Accent bar", at(0.0, 50.0)));
-            v.push(named(
-                text(theme, TextRole::Subtitle, "A subtitle that sets the scene", Some(40.0), TextAlign::Center, None),
-                "Subtitle",
-                at(0.0, 130.0),
-            ));
+            p.put("Title", text(theme, TextRole::Title, "Your big idea", Some(148.0), TextAlign::Center, None), 0.0, -40.0);
+            p.put("Accent bar", rect(120.0, 10.0, 0.0, accent), 0.0, -190.0);
+            p.put("Subtitle", text(theme, TextRole::Subtitle, "A subtitle that sets the scene", Some(44.0), TextAlign::Center, None), 0.0, 110.0);
         }
         LayoutKind::Section => {
-            v.push(named(text(theme, TextRole::Title, "01", Some(240.0), TextAlign::Center, None), "Number", at(-430.0, 0.0)));
-            if let Some(ElementKind::Text(t)) = v.last_mut().map(|e| &mut e.kind) {
-                t.color = a[0];
-            }
-            v.push(named(rect(8.0, 300.0, 4.0, tint(theme.muted, 0x60)), "Divider", at(-220.0, 0.0)));
-            v.push(named(
-                text(theme, TextRole::Heading, "Section title", Some(84.0), TextAlign::Left, Some(820.0)),
-                "Heading",
-                at(250.0, -50.0),
-            ));
-            v.push(named(
-                text(theme, TextRole::Subtitle, "What this part of the story is about", Some(34.0), TextAlign::Left, Some(820.0)),
-                "Subtitle",
-                at(250.0, 70.0),
-            ));
-        }
-        LayoutKind::ThreePoints => {
-            v.push(named(text(theme, TextRole::Heading, "Three things to remember", Some(64.0), TextAlign::Center, None), "Heading", at(0.0, -330.0)));
-            let items = [("lightning", "Fast", "Explain the first point in a sentence or two."), ("shield-check", "Safe", "Back it up with a short, concrete detail."), ("heart", "Loved", "Close with why it matters to the audience.")];
-            for (i, (glyph, title, body)) in items.iter().enumerate() {
-                let x = -510.0 + i as f64 * 510.0;
-                v.push(shadowed(named(card(theme, 440.0, 500.0), &format!("Card {}", i + 1), at(x, 70.0)), Shadow::soft()));
-                v.push(named(circle(120.0, Some(tint(a[i % 4], 0x26)), None), "Icon badge", at(x, -70.0)));
-                v.push(named(icon(glyph, 64.0, a[i % 4], IconStyle::Fill), &format!("Icon {}", i + 1), at(x, -70.0)));
-                v.push(named(text(theme, TextRole::Heading, title, Some(44.0), TextAlign::Center, None), "Card title", at(x, 60.0)));
-                v.push(named(text(theme, TextRole::Body, body, Some(26.0), TextAlign::Center, Some(360.0)), "Card body", at(x, 170.0)));
-            }
-        }
-        LayoutKind::BigNumber => {
-            v.push(named(text(theme, TextRole::Caption, "THE NUMBER THAT MATTERS", Some(28.0), TextAlign::Center, None), "Label", at(0.0, -270.0)));
-            v.push(named(text(theme, TextRole::Title, "87%", Some(300.0), TextAlign::Center, None), "Number", at(0.0, -40.0)));
-            if let Some(ElementKind::Text(t)) = v.last_mut().map(|e| &mut e.kind) {
-                t.color = a[0];
-                t.weight = 800;
-            }
-            v.push(named(
-                text(theme, TextRole::Subtitle, "of teams shipped faster after switching", Some(40.0), TextAlign::Center, Some(1100.0)),
-                "Caption",
-                at(0.0, 220.0),
-            ));
+            p.figure("Number", "01", 300.0, LEFT, -165.0, 900.0, Some(accent_text));
+            p.rule(LEFT, 30.0, RIGHT - LEFT, 2.0);
+            p.text("Heading", TextRole::Heading, "Section title", 104.0, LEFT, 125.0, RIGHT - LEFT);
+            p.text("Subtitle", TextRole::Subtitle, "What this part of the story is about", 40.0, LEFT, 235.0, RIGHT - LEFT);
         }
         LayoutKind::Quote => {
-            v.push(named(icon("quotes", 150.0, a[0], IconStyle::Fill), "Quote mark", at(-600.0, -230.0)));
-            v.push(named(
-                text(theme, TextRole::Quote, "Simplicity is the ultimate sophistication — and the best stories zoom in on exactly one idea.", Some(56.0), TextAlign::Left, Some(1150.0)),
-                "Quote",
-                at(60.0, -20.0),
-            ));
-            v.push(named(text(theme, TextRole::Caption, "— Someone worth quoting", Some(30.0), TextAlign::Left, Some(1150.0)), "Attribution", at(60.0, 220.0)));
+            p.icon("Quote mark", "quotes", 130.0, LEFT, -250.0, accent);
+            p.text("Quote", TextRole::Quote, "Simplicity is the ultimate sophistication — and the best stories zoom in on exactly one idea.", 72.0, LEFT, 10.0, 1340.0);
+            p.text("Attribution", TextRole::Caption, "— Someone worth quoting", 34.0, LEFT, 240.0, 1340.0);
         }
-        LayoutKind::Agenda => {
-            v.push(named(text(theme, TextRole::Heading, "Agenda", Some(84.0), TextAlign::Left, Some(560.0)), "Heading", at(-460.0, -40.0)));
-            v.push(named(rect(8.0, 520.0, 4.0, a[0]), "Divider", at(-140.0, 0.0)));
-            for (i, item) in ["Where we are", "What we learned", "Where we go next", "Questions"].iter().enumerate() {
-                let y = -195.0 + i as f64 * 130.0;
-                v.push(named(circle(76.0, Some(a[i % 4]), None), "Number chip", at(-20.0, y)));
-                let mut n = text(theme, TextRole::Heading, &(i + 1).to_string(), Some(34.0), TextAlign::Center, None);
-                if let ElementKind::Text(t) = &mut n {
-                    t.color = glide_core::theme::ink_on(a[i % 4]);
-                    t.role = None;
-                }
-                v.push(named(n, "Number", at(-20.0, y)));
-                v.push(named(text(theme, TextRole::Body, item, Some(40.0), TextAlign::Left, Some(640.0)), "Item", at(400.0, y)));
-            }
-        }
-        LayoutKind::Timeline => {
-            v.push(named(text(theme, TextRole::Heading, "The road so far", Some(64.0), TextAlign::Center, None), "Heading", at(0.0, -300.0)));
-            v.push(named(rect(1320.0, 6.0, 3.0, tint(theme.muted, 0x70)), "Line", at(0.0, 30.0)));
-            for (i, (year, label)) in [("2023", "First prototype"), ("2024", "Private beta"), ("2025", "Public launch"), ("2026", "What’s next")].iter().enumerate() {
-                let x = -495.0 + i as f64 * 330.0;
-                v.push(named(circle(44.0, Some(a[i % 4]), Some((theme.background, 8.0))), "Milestone", at(x, 30.0)));
-                v.push(named(text(theme, TextRole::Heading, year, Some(48.0), TextAlign::Center, None), "Year", at(x, -60.0)));
-                v.push(named(text(theme, TextRole::Body, label, Some(28.0), TextAlign::Center, Some(280.0)), "Milestone label", at(x, 120.0)));
-            }
+        LayoutKind::BigNumber => {
+            p.text("Label", TextRole::Caption, "The number that matters", 40.0, LEFT, -300.0, RIGHT - LEFT);
+            p.figure("Number", "87%", 440.0, LEFT, -40.0, RIGHT - LEFT, Some(accent_text));
+            p.text("Caption", TextRole::Subtitle, "of teams shipped faster after switching", 52.0, LEFT, 255.0, 1200.0);
         }
         LayoutKind::ImageText => {
-            v.push(shadowed(named(rect(680.0, 640.0, 32.0, tint(theme.muted, 0x22)), "Image placeholder", at(-390.0, 0.0)), Shadow::soft()));
-            v.push(named(icon("image", 120.0, tint(theme.muted, 0xb0), IconStyle::Light), "Image icon", at(-390.0, -30.0)));
-            v.push(named(text(theme, TextRole::Caption, "Paste or drop an image here", Some(26.0), TextAlign::Center, None), "Hint", at(-390.0, 80.0)));
-            v.push(named(text(theme, TextRole::Heading, "A picture and a point", Some(60.0), TextAlign::Left, Some(640.0)), "Heading", at(410.0, -170.0)));
-            v.push(named(
-                text(theme, TextRole::Body, "• Lead with the visual\n• Keep each line short\n• One idea per slide", Some(34.0), TextAlign::Left, Some(640.0)),
-                "Points",
-                at(410.0, 60.0),
-            ));
+            // The picture fills its half of the slide.
+            p.block("Image placeholder", 40.0, -450.0, 760.0, 900.0, 0.0, wash(theme, 0x0E));
+            p.put("Image icon", icon("image", 120.0, tint(theme.muted, 0xB0), IconStyle::Light), 420.0, -30.0);
+            p.put("Hint", text(theme, TextRole::Caption, "Paste or drop an image here", Some(28.0), TextAlign::Center, None), 420.0, 75.0);
+            p.text("Heading", TextRole::Heading, "A picture\nand a point", 80.0, LEFT, -150.0, 660.0);
+            p.put("Points", bullets(theme, "Lead with the visual\nKeep each line short\nOne idea per slide", 40.0, 660.0), LEFT + 330.0, 80.0);
+        }
+        LayoutKind::Agenda => {
+            p.text("Heading", TextRole::Heading, "Agenda", 104.0, LEFT, -335.0, RIGHT - LEFT);
+            for (i, item) in ["Where we are", "What we learned", "Where we go next", "Questions"].iter().enumerate() {
+                let top = AGENDA_TOP + AGENDA_ROW * i as f64;
+                if i == 0 {
+                    p.block("Rule", LEFT, top - 3.0, RIGHT - LEFT, 6.0, 0.0, ink);
+                } else {
+                    p.rule(LEFT, top - 1.0, RIGHT - LEFT, 2.0);
+                }
+                p.figure("Number", &(i + 1).to_string(), 72.0, LEFT, top + AGENDA_ROW / 2.0, 130.0, Some(accent_text));
+                p.text("Item", TextRole::Heading, item, 56.0, LEFT + 170.0, top + AGENDA_ROW / 2.0, 900.0);
+            }
+        }
+        LayoutKind::ThreePoints => {
+            p.heading("Three things to remember");
+            let items = [("lightning", "Fast", "Explain the first point in a sentence or two."), ("shield-check", "Safe", "Back it up with a short, concrete detail."), ("heart", "Loved", "Close with why it matters to the audience.")];
+            for (i, (glyph, title, body)) in items.iter().enumerate() {
+                let (x, w) = column(i, 3, 80.0);
+                if i > 0 {
+                    p.rule(x - 41.0, -160.0, 2.0, 470.0);
+                }
+                p.icon(&format!("Icon {}", i + 1), glyph, 120.0, x, -100.0, accent);
+                p.text("Card title", TextRole::Heading, title, 60.0, x, 60.0, w);
+                p.text("Card body", TextRole::Body, body, 34.0, x, 185.0, w);
+            }
         }
         LayoutKind::Comparison => {
-            v.push(named(text(theme, TextRole::Heading, "Two ways forward", Some(60.0), TextAlign::Center, None), "Heading", at(0.0, -350.0)));
+            p.heading("Two ways forward");
             let sides = [
                 ("check-circle", "Option A", "Faster to ship\nProven technology\nLower upfront cost"),
                 ("rocket-launch", "Option B", "Bigger long-term upside\nNew capabilities\nRoom to grow"),
             ];
+            p.rule(-1.0, -210.0, 2.0, 600.0);
             for (i, (glyph, title, body)) in sides.iter().enumerate() {
-                let x = if i == 0 { -380.0 } else { 380.0 };
-                v.push(shadowed(named(card(theme, 660.0, 600.0), &format!("Card {}", i + 1), at(x, 60.0)), Shadow::soft()));
-                v.push(named(circle(110.0, Some(tint(a[i], 0x26)), None), "Icon badge", at(x, -140.0)));
-                v.push(named(icon(glyph, 60.0, a[i], IconStyle::Fill), &format!("Icon {}", i + 1), at(x, -140.0)));
-                v.push(named(text(theme, TextRole::Heading, title, Some(46.0), TextAlign::Center, None), "Card title", at(x, -40.0)));
-                v.push(named(bullets(theme, body, 36.0, 500.0), "Points", at(x, 150.0)));
+                let (x, w) = column(i, 2, 200.0);
+                p.icon(&format!("Icon {}", i + 1), glyph, 100.0, x, -150.0, if i == 0 { ink } else { accent });
+                p.text("Card title", TextRole::Heading, title, 64.0, x, -20.0, w);
+                p.put("Points", bullets(theme, body, 40.0, w), x + w / 2.0, 170.0);
             }
-            v.push(named(circle(120.0, Some(theme.heading), None), "VS badge", at(0.0, 60.0)));
-            v.push(named(colored(text(theme, TextRole::Heading, "VS", Some(40.0), TextAlign::Center, None), theme.background, Some(800)), "VS", at(0.0, 60.0)));
+            p.put("VS badge", circle(110.0, Some(accent), Some((theme.background, 14.0))), 0.0, 90.0);
+            p.put("VS", inked(figure(theme, "vs", 40.0, TextAlign::Center, None, None), accent), 0.0, 88.0);
         }
         LayoutKind::Quadrants => {
-            v.push(named(text(theme, TextRole::Heading, "SWOT at a glance", Some(56.0), TextAlign::Center, None), "Heading", at(0.0, -375.0)));
+            p.heading("SWOT at a glance");
             let cells = [
                 ("trend-up", "Strengths", "What we do better than anyone else, and why it lasts."),
                 ("warning", "Weaknesses", "Where we are still catching up, honestly stated."),
                 ("lightbulb", "Opportunities", "Openings in the market we can move on this year."),
                 ("lightning", "Threats", "Risks and competitors we need to watch closely."),
             ];
+            p.rule(-1.0, -240.0, 2.0, 640.0);
+            p.rule(LEFT, 79.0, RIGHT - LEFT, 2.0);
             for (i, (glyph, title, body)) in cells.iter().enumerate() {
-                let (cx, cy) = (-365.0 + (i % 2) as f64 * 730.0, -150.0 + (i / 2) as f64 * 360.0);
-                v.push(named(rect(700.0, 330.0, 28.0, tint(a[i], 0x1C)), &format!("Quadrant {}", i + 1), at(cx, cy)));
-                v.push(named(circle(96.0, Some(tint(a[i], 0x30)), None), "Icon badge", at(cx - 262.0, cy - 80.0)));
-                v.push(named(icon(glyph, 52.0, a[i], IconStyle::Fill), &format!("Icon {}", i + 1), at(cx - 262.0, cy - 80.0)));
-                v.push(named(text(theme, TextRole::Heading, title, Some(40.0), TextAlign::Left, Some(480.0)), "Quadrant title", at(cx + 50.0, cy - 80.0)));
-                v.push(named(text(theme, TextRole::Body, body, Some(28.0), TextAlign::Left, Some(600.0)), "Quadrant body", at(cx, cy + 70.0)));
+                let (x, w) = column(i % 2, 2, 120.0);
+                let top = if i < 2 { -240.0 } else { 120.0 };
+                p.icon(&format!("Icon {}", i + 1), glyph, 72.0, x, top + 46.0, accent);
+                p.text("Quadrant title", TextRole::Heading, title, 52.0, x + 100.0, top + 46.0, w - 100.0);
+                p.text("Quadrant body", TextRole::Body, body, 34.0, x, top + 160.0, w);
             }
         }
         LayoutKind::Bento => {
-            let (gap, x0, y0) = (24.0, -740.0, -400.0);
-            let (cw, rh) = ((1480.0 - 3.0 * gap) / 4.0, (800.0 - 2.0 * gap) / 3.0);
-            // (column, row, column span, row span) → (center, size)
-            let cell = |c: f64, r: f64, cs: f64, rs: f64| {
-                let size = DVec2::new(cs * cw + (cs - 1.0) * gap, rs * rh + (rs - 1.0) * gap);
-                (DVec2::new(x0 + c * (cw + gap), y0 + r * (rh + gap)) + size / 2.0, size)
+            let gap = 24.0;
+            let (cw, rh) = ((RIGHT - LEFT - 3.0 * gap) / 4.0, (810.0 - 2.0 * gap) / 3.0);
+            // (column, row, column span, row span) → left, top, width, height
+            let cell = |c: f64, r: f64, cs: f64, rs: f64| (LEFT + c * (cw + gap), -405.0 + r * (rh + gap), cs * cw + (cs - 1.0) * gap, rs * rh + (rs - 1.0) * gap);
+            const PAD: f64 = 40.0;
+            // The main tile is the only one in color.
+            let (x, y, w, h) = cell(0.0, 0.0, 2.0, 2.0);
+            p.block("Hero tile", x, y, w, h, 28.0, accent);
+            let label = |role: TextRole, content: &str, size: f64, w: f64| {
+                let mut kind = inked(text(theme, role, content, Some(size), TextAlign::Left, Some(w)), accent);
+                if let ElementKind::Text(t) = &mut kind {
+                    t.weight = if role == TextRole::Heading { 700 } else { 600 };
+                    t.line_height = if role == TextRole::Heading { 1.1 } else { 1.3 };
+                }
+                kind
             };
-            let tile = |v: &mut Vec<Element>, (p, s): (DVec2, DVec2), fill: Option<Color>, name: &str| {
-                let el = named(rect(s.x, s.y, 28.0, fill.unwrap_or(theme.surface)), name, at(p.x, p.y));
-                v.push(if fill.is_none() { shadowed(el, Shadow::soft()) } else { el });
-            };
-            // Hero tile.
-            let (p, s) = cell(0.0, 0.0, 2.0, 2.0);
-            tile(&mut v, (p, s), Some(tint(a[0], 0x22)), "Hero tile");
-            let (left, top, w) = (p.x - s.x / 2.0, p.y - s.y / 2.0, s.x - 100.0);
-            v.push(named(weighted(text(theme, TextRole::Caption, "NEW IN 2026", Some(22.0), TextAlign::Left, Some(w)), 700), "Eyebrow", at(p.x, top + 70.0)));
-            v.push(named(text(theme, TextRole::Heading, "The headline feature", Some(56.0), TextAlign::Left, Some(w)), "Heading", at(p.x, top + 150.0)));
-            v.push(named(
-                text(theme, TextRole::Body, "One sentence that says why it matters to the people in the room.", Some(28.0), TextAlign::Left, Some(w - 120.0)),
-                "Body",
-                at(p.x - 60.0, top + 260.0),
-            ));
-            v.push(named(icon("sparkle", 150.0, tint(a[0], 0xB0), IconStyle::Fill), "Hero icon", at(left + s.x - 120.0, top + s.y - 110.0)));
+            let tw = w - 2.0 * PAD;
+            p.put("Hero icon", icon("sparkle", 110.0, ink_on(accent), IconStyle::Fill), x + PAD + 55.0, y + PAD + 55.0);
+            p.put("Eyebrow", label(TextRole::Body, "New in 2026", 28.0, tw), x + w / 2.0, y + h - 315.0);
+            p.put("Heading", label(TextRole::Heading, "The headline\nfeature", 64.0, tw), x + w / 2.0, y + h - 218.0);
+            p.put("Body", label(TextRole::Body, "One sentence that says why it matters to the people in the room.", 32.0, tw), x + w / 2.0, y + h - 95.0);
             // Wide tile: icon + title.
-            let (p, s) = cell(2.0, 0.0, 2.0, 1.0);
-            tile(&mut v, (p, s), None, "Wide tile");
-            let left = p.x - s.x / 2.0;
-            v.push(named(icon("lightning", 64.0, a[1], IconStyle::Fill), "Icon", at(left + 80.0, p.y)));
-            let tw = s.x - 190.0;
-            v.push(named(text(theme, TextRole::Heading, "Instant", Some(40.0), TextAlign::Left, Some(tw)), "Tile title", at(left + 150.0 + tw / 2.0, p.y - 28.0)));
-            v.push(named(text(theme, TextRole::Body, "Opens in under a second", Some(24.0), TextAlign::Left, Some(tw)), "Tile body", at(left + 150.0 + tw / 2.0, p.y + 28.0)));
+            let (x, y, w, h) = cell(2.0, 0.0, 2.0, 1.0);
+            p.tile("Wide tile", x, y, w, h);
+            p.icon("Icon", "lightning", 80.0, x + PAD, y + h / 2.0, accent);
+            p.text("Tile title", TextRole::Heading, "Instant", 48.0, x + PAD + 116.0, y + h / 2.0 - 30.0, w - 2.0 * PAD - 116.0);
+            p.text("Tile body", TextRole::Body, "Opens in under a second", 30.0, x + PAD + 116.0, y + h / 2.0 + 32.0, w - 2.0 * PAD - 116.0);
             // Number tile.
-            let (p, s) = cell(2.0, 1.0, 1.0, 1.0);
-            tile(&mut v, (p, s), None, "Number tile");
-            v.push(named(weighted(text(theme, TextRole::Title, "4×", Some(100.0), TextAlign::Center, None), 800), "Number", at(p.x, p.y - 20.0)));
-            v.push(named(text(theme, TextRole::Caption, "faster exports", Some(24.0), TextAlign::Center, None), "Number caption", at(p.x, p.y + 65.0)));
+            let (x, y, w, h) = cell(2.0, 1.0, 1.0, 1.0);
+            p.tile("Number tile", x, y, w, h);
+            p.figure("Number", "4×", 120.0, x + PAD, y + 100.0, w - 2.0 * PAD, None);
+            p.text("Number caption", TextRole::Body, "faster exports", 30.0, x + PAD, y + h - 58.0, w - 2.0 * PAD);
             // Tall tile.
-            let (p, s) = cell(3.0, 1.0, 1.0, 2.0);
-            tile(&mut v, (p, s), Some(tint(a[1], 0x22)), "Tall tile");
-            let top = p.y - s.y / 2.0;
-            v.push(named(icon("shield-check", 90.0, a[1], IconStyle::Fill), "Icon", at(p.x, top + 110.0)));
-            v.push(named(text(theme, TextRole::Heading, "Private", Some(40.0), TextAlign::Center, None), "Tile title", at(p.x, top + 220.0)));
-            v.push(named(
-                text(theme, TextRole::Body, "Everything stays on your device. No accounts, no tracking.", Some(24.0), TextAlign::Center, Some(s.x - 70.0)),
-                "Tile body",
-                at(p.x, top + 330.0),
-            ));
+            let (x, y, w, h) = cell(3.0, 1.0, 1.0, 2.0);
+            p.tile("Tall tile", x, y, w, h);
+            p.icon("Icon", "shield-check", 100.0, x + PAD, y + PAD + 50.0, accent);
+            p.text("Tile title", TextRole::Heading, "Private", 48.0, x + PAD, y + h - 250.0, w - 2.0 * PAD);
+            p.text("Tile body", TextRole::Body, "Everything stays on your device. No accounts, no tracking.", 30.0, x + PAD, y + h - 122.0, w - 2.0 * PAD);
             // Small tile.
-            let (p, s) = cell(0.0, 2.0, 1.0, 1.0);
-            tile(&mut v, (p, s), None, "Small tile");
-            v.push(named(icon("heart", 64.0, a[2], IconStyle::Fill), "Icon", at(p.x, p.y - 35.0)));
-            v.push(named(text(theme, TextRole::Heading, "Loved by teams", Some(32.0), TextAlign::Center, Some(s.x - 40.0)), "Tile title", at(p.x, p.y + 50.0)));
+            let (x, y, w, h) = cell(0.0, 2.0, 1.0, 1.0);
+            p.tile("Small tile", x, y, w, h);
+            p.icon("Icon", "heart", 80.0, x + PAD, y + PAD + 40.0, accent);
+            p.text("Tile title", TextRole::Heading, "Loved by all", 40.0, x + PAD, y + h - 62.0, w - 2.0 * PAD);
             // Wide bottom tile.
-            let (p, s) = cell(1.0, 2.0, 2.0, 1.0);
-            tile(&mut v, (p, s), Some(tint(a[3], 0x22)), "Banner tile");
-            v.push(named(text(theme, TextRole::Heading, "Works with what you have", Some(40.0), TextAlign::Left, Some(s.x - 100.0)), "Tile title", at(p.x, p.y - 28.0)));
-            v.push(named(
-                text(theme, TextRole::Body, "Images, video, SVG and PowerPoint export", Some(24.0), TextAlign::Left, Some(s.x - 100.0)),
-                "Tile body",
-                at(p.x, p.y + 32.0),
-            ));
+            let (x, y, w, h) = cell(1.0, 2.0, 2.0, 1.0);
+            p.tile("Banner tile", x, y, w, h);
+            p.text("Tile title", TextRole::Heading, "Fits how you work", 48.0, x + PAD, y + h / 2.0 - 34.0, w - 2.0 * PAD);
+            p.text("Tile body", TextRole::Body, "Images, video, SVG and PowerPoint export", 30.0, x + PAD, y + h / 2.0 + 34.0, w - 2.0 * PAD);
         }
         LayoutKind::Dashboard => {
-            v.push(named(text(theme, TextRole::Heading, "Quarter at a glance", Some(56.0), TextAlign::Left, Some(900.0)), "Heading", at(-280.0, -350.0)));
-            v.push(named(text(theme, TextRole::Caption, "Q3 · 2026", Some(26.0), TextAlign::Center, None), "Period", at(620.0, -350.0)));
-            let kpis = [("REVENUE", "$4.2M", "+18% vs last quarter"), ("ACTIVE USERS", "128k", "+9% vs last quarter"), ("NPS", "62", "+4 points"), ("CHURN", "1.8%", "−0.6 points")];
+            p.heading("Quarter at a glance");
+            p.put("Period", text(theme, TextRole::Caption, "Q3 · 2026", Some(34.0), TextAlign::Right, Some(300.0)), RIGHT - 150.0, -356.0);
+            let kpis = [("Revenue", "$4.2M", "+18% vs last quarter"), ("Active users", "128k", "+9% vs last quarter"), ("NPS", "62", "+4 points"), ("Churn", "1.8%", "−0.6 points")];
             for (i, (label, number, delta)) in kpis.iter().enumerate() {
-                let x = -555.0 + i as f64 * 370.0;
-                v.push(shadowed(named(card(theme, 340.0, 240.0), &format!("KPI {}", i + 1), at(x, -120.0)), Shadow::soft()));
-                v.push(named(rect(56.0, 8.0, 4.0, a[i]), "KPI accent", at(x - 112.0, -212.0)));
-                v.push(named(weighted(text(theme, TextRole::Caption, label, Some(20.0), TextAlign::Left, Some(280.0)), 700), "KPI label", at(x, -178.0)));
-                v.push(named(weighted(text(theme, TextRole::Title, number, Some(72.0), TextAlign::Left, Some(280.0)), 800), "KPI value", at(x, -110.0)));
-                v.push(named(text(theme, TextRole::Caption, delta, Some(22.0), TextAlign::Left, Some(280.0)), "KPI delta", at(x, -40.0)));
+                let (x, w) = column(i, 4, 40.0);
+                p.block("KPI accent", x, -250.0, w, 6.0, 0.0, if i == 0 { accent } else { ink });
+                p.text("KPI label", TextRole::Body, label, 30.0, x, -200.0, w);
+                p.figure("KPI value", number, 90.0, x, -110.0, w, None);
+                p.text("KPI delta", TextRole::Caption, delta, 28.0, x, -22.0, w);
             }
-            v.push(shadowed(named(card(theme, 1480.0, 330.0), "Chart card", at(0.0, 245.0)), Shadow::soft()));
-            v.push(named(weighted(text(theme, TextRole::Caption, "MONTHLY ACTIVE USERS", Some(22.0), TextAlign::Left, Some(600.0)), 700), "Chart title", at(-390.0, 120.0)));
+            p.text("Chart title", TextRole::Heading, "Monthly active users", 36.0, LEFT, 85.0, 900.0);
             let heights = [70.0, 95.0, 85.0, 120.0, 110.0, 140.0, 130.0, 165.0, 150.0, 185.0, 175.0, 215.0];
             for (j, h) in heights.iter().enumerate() {
-                let x = -632.5 + j as f64 * 115.0;
-                let fill = if j == heights.len() - 1 { a[0] } else { tint(a[0], 0x55) };
-                v.push(named(rect(70.0, *h, 10.0, fill), "Bar", at(x, 380.0 - h / 2.0)));
+                let (x, w) = column(j, heights.len(), 20.0);
+                let fill = if j == heights.len() - 1 { accent } else { tint(theme.muted, 0x60) };
+                p.block("Bar", x, 390.0 - h, w, *h, 0.0, fill);
             }
         }
         LayoutKind::Team => {
-            v.push(named(text(theme, TextRole::Heading, "Meet the team", Some(64.0), TextAlign::Center, None), "Heading", at(0.0, -340.0)));
+            p.heading("Meet the team");
             let people = [
                 ("Avery Chen", "Founder & CEO", "Sets the vision and keeps us honest."),
                 ("Sam Rivera", "Head of Design", "Turns complex ideas into simple screens."),
@@ -415,148 +461,174 @@ pub fn layout_elements(kind: LayoutKind, theme: &Theme) -> Vec<Element> {
                 ("Jordan Park", "Growth", "Brings the story to new audiences."),
             ];
             for (i, (name, role, bio)) in people.iter().enumerate() {
-                let x = -555.0 + i as f64 * 370.0;
-                v.push(named(circle(210.0, Some(tint(a[i], 0x2A)), Some((a[i], 6.0))), "Avatar", at(x, -110.0)));
-                v.push(named(icon("user", 110.0, a[i], IconStyle::Fill), "Avatar icon", at(x, -110.0)));
-                v.push(named(text(theme, TextRole::Heading, name, Some(36.0), TextAlign::Center, None), "Name", at(x, 50.0)));
-                v.push(named(text(theme, TextRole::Caption, role, Some(24.0), TextAlign::Center, None), "Role", at(x, 100.0)));
-                v.push(named(text(theme, TextRole::Body, bio, Some(24.0), TextAlign::Center, Some(300.0)), "Bio", at(x, 185.0)));
+                let (x, w) = column(i, 4, 48.0);
+                p.block("Avatar", x, -230.0, w, 320.0, 24.0, wash(theme, 0x0E));
+                p.put("Avatar icon", icon("user", 150.0, tint(theme.muted, 0xB0), IconStyle::Fill), x + w / 2.0, -70.0);
+                p.text("Name", TextRole::Heading, name, 42.0, x, 145.0, w);
+                p.text("Role", TextRole::Caption, role, 30.0, x, 198.0, w);
+                p.text("Bio", TextRole::Body, bio, 30.0, x, 292.0, w);
             }
         }
         LayoutKind::HubSpokes => {
-            v.push(named(circle(300.0, Some(tint(a[0], 0x1E)), Some((a[0], 6.0))), "Hub", at(0.0, 0.0)));
-            v.push(named(text(theme, TextRole::Heading, "Core idea", Some(44.0), TextAlign::Center, Some(240.0)), "Heading", at(0.0, 0.0)));
             let spokes = [("users-three", "People"), ("flow-arrow", "Process"), ("cube", "Product"), ("stack", "Platform"), ("handshake", "Partners"), ("tag", "Pricing")];
+            let place = |k: usize| {
+                let a = (k as f64 * 60.0).to_radians();
+                DVec2::new(a.cos() * 560.0, a.sin() * 285.0)
+            };
+            for k in 0..spokes.len() {
+                p.out.push(connector(DVec2::ZERO, place(k), 5.0, tint(ink, 0x66)));
+            }
+            p.put("Hub", circle(340.0, Some(accent), Some((theme.background, 16.0))), 0.0, 0.0);
+            let mut hub = inked(text(theme, TextRole::Heading, "Core idea", Some(56.0), TextAlign::Center, Some(270.0)), accent);
+            if let ElementKind::Text(t) = &mut hub {
+                t.weight = 700;
+                t.line_height = 1.1;
+            }
+            p.put("Heading", hub, 0.0, 0.0);
             for (k, (glyph, label)) in spokes.iter().enumerate() {
-                let ang = (k as f64 * 60.0).to_radians();
-                let p = DVec2::new(ang.cos() * 560.0, ang.sin() * 255.0);
-                let dir = p.normalize();
-                let c = a[k % 4];
-                v.push(connector(dir * 160.0, p - dir * 95.0, 6.0, tint(c, 0x80)));
-                v.push(shadowed(named(circle(170.0, Some(theme.surface), Some((c, 6.0))), "Spoke", at(p.x, p.y)), Shadow::soft()));
-                v.push(named(icon(glyph, 70.0, c, IconStyle::Fill), "Spoke icon", at(p.x, p.y)));
-                let ly = if p.y < -1.0 { p.y - 125.0 } else { p.y + 125.0 };
-                v.push(named(weighted(text(theme, TextRole::Body, label, Some(28.0), TextAlign::Center, None), 650), "Spoke label", at(p.x, ly)));
+                let c = place(k);
+                p.put("Spoke", circle(160.0, Some(theme.background), Some((ink, 5.0))), c.x, c.y);
+                p.put("Spoke icon", icon(glyph, 76.0, ink, IconStyle::Fill), c.x, c.y);
+                let y = if c.y < -1.0 { c.y - 116.0 } else { c.y + 116.0 };
+                p.put("Spoke label", weighted(text(theme, TextRole::Body, label, Some(34.0), TextAlign::Center, None), 700), c.x, y);
             }
         }
         LayoutKind::Cycle => {
-            let (c, r) = (DVec2::new(0.0, 20.0), 270.0);
-            v.push(named(text(theme, TextRole::Heading, "The loop", Some(56.0), TextAlign::Center, None), "Heading", at(c.x, c.y - 20.0)));
-            v.push(named(text(theme, TextRole::Caption, "Repeat every sprint", Some(26.0), TextAlign::Center, None), "Caption", at(c.x, c.y + 45.0)));
+            let (c, r) = (DVec2::new(0.0, 15.0), 285.0);
             let nodes = [("calendar-check", "Plan"), ("hammer", "Build"), ("chart-bar", "Measure"), ("lightbulb", "Learn"), ("sliders-horizontal", "Adjust")];
-            let n = nodes.len();
-            let angle = |k: f64| (-90.0 + k * 360.0 / n as f64).to_radians();
+            let n = nodes.len() as f64;
+            let angle = |k: f64| (-90.0 + k * 360.0 / n).to_radians();
+            p.put("Ring", circle(r * 2.0, None, Some((tint(ink, 0x66), 5.0))), c.x, c.y);
+            p.put("Heading", weighted(text(theme, TextRole::Heading, "The loop", Some(68.0), TextAlign::Center, None), 700), c.x, c.y - 24.0);
+            p.put("Caption", text(theme, TextRole::Caption, "Repeat every sprint", Some(32.0), TextAlign::Center, None), c.x, c.y + 44.0);
             for (k, (glyph, label)) in nodes.iter().enumerate() {
-                let col = a[k % 4];
-                // A dotted arc to the next node, ending in an arrowhead.
-                let (from, to) = (angle(k as f64) + 0.36, angle(k as f64 + 1.0) - 0.34);
-                for s in 0..5 {
-                    let t = from + (to - from - 0.1) * s as f64 / 5.0;
-                    let p = c + DVec2::from_angle(t) * r;
-                    v.push(named(circle(12.0, Some(tint(col, 0x90)), None), "Arc", at(p.x, p.y)));
-                }
-                let head = c + DVec2::from_angle(to) * r;
-                v.push(named(icon("caret-right", 36.0, col, IconStyle::Fill), "Arrow", turned(head.x, head.y, to.to_degrees() + 90.0)));
+                // Halfway to the next one, the way round.
+                let half = angle(k as f64 + 0.5);
+                let head = c + DVec2::from_angle(half) * r;
+                p.out.push(named(icon("caret-right", 68.0, ink, IconStyle::Fill), "Arrow", turned(head.x, head.y, half.to_degrees() + 90.0)));
                 let dir = DVec2::from_angle(angle(k as f64));
-                let p = c + dir * r;
-                v.push(shadowed(named(circle(150.0, Some(theme.surface), Some((col, 6.0))), "Node", at(p.x, p.y)), Shadow::soft()));
-                v.push(named(icon(glyph, 60.0, col, IconStyle::Fill), "Node icon", at(p.x, p.y)));
-                let l = p + dir * 140.0;
-                v.push(named(weighted(text(theme, TextRole::Body, label, Some(30.0), TextAlign::Center, None), 700), "Node label", at(l.x, l.y)));
+                let q = c + dir * r;
+                p.put("Node", circle(148.0, Some(accent), Some((theme.background, 14.0))), q.x, q.y);
+                p.put("Node icon", icon(glyph, 70.0, ink_on(accent), IconStyle::Fill), q.x, q.y);
+                let kind = |align| weighted(text(theme, TextRole::Body, label, Some(40.0), align, Some(260.0)), 700);
+                match dir.x {
+                    x if x > 0.1 => p.put("Node label", kind(TextAlign::Left), q.x + 96.0 + 130.0, q.y),
+                    x if x < -0.1 => p.put("Node label", kind(TextAlign::Right), q.x - 96.0 - 130.0, q.y),
+                    _ => p.put("Node label", kind(TextAlign::Left), q.x + 96.0 + 130.0, q.y - 20.0),
+                }
             }
         }
         LayoutKind::Venn => {
-            v.push(named(text(theme, TextRole::Heading, "Where ideas meet", Some(56.0), TextAlign::Center, None), "Heading", at(0.0, -375.0)));
-            let sets = [(DVec2::new(-150.0, -45.0), "Desirable", DVec2::new(-255.0, -115.0)), (DVec2::new(150.0, -45.0), "Feasible", DVec2::new(255.0, -115.0)), (DVec2::new(0.0, 205.0), "Viable", DVec2::new(0.0, 330.0))];
-            for (i, (p, _, _)) in sets.iter().enumerate() {
-                v.push(named(circle(440.0, Some(tint(a[i], 0x33)), Some((a[i], 4.0))), &format!("Set {}", i + 1), at(p.x, p.y)));
+            p.text("Heading", TextRole::Heading, "Where ideas meet", 80.0, LEFT, -90.0, 560.0);
+            p.text("Note", TextRole::Subtitle, "Great products sit where all three overlap.", 36.0, LEFT, 65.0, 480.0);
+            let o = DVec2::new(330.0, 0.0);
+            let sets = [(DVec2::new(-140.0, -115.0), "Desirable", DVec2::new(-215.0, -190.0)), (DVec2::new(140.0, -115.0), "Feasible", DVec2::new(215.0, -190.0)), (DVec2::new(0.0, 125.0), "Viable", DVec2::new(0.0, 245.0))];
+            for (i, (q, _, _)) in sets.iter().enumerate() {
+                p.put(&format!("Set {}", i + 1), circle(500.0, Some(wash(theme, 0x12)), Some((accent, 5.0))), o.x + q.x, o.y + q.y);
             }
-            for (_, label, l) in sets {
-                v.push(named(text(theme, TextRole::Heading, label, Some(36.0), TextAlign::Center, None), "Set label", at(l.x, l.y)));
+            for (_, label, q) in sets {
+                p.put("Set label", weighted(text(theme, TextRole::Heading, label, Some(42.0), TextAlign::Center, None), 700), o.x + q.x, o.y + q.y);
             }
-            v.push(named(icon("sparkle", 56.0, theme.heading, IconStyle::Fill), "Sweet spot icon", at(0.0, 25.0)));
-            v.push(named(weighted(text(theme, TextRole::Body, "Sweet spot", Some(24.0), TextAlign::Center, None), 700), "Sweet spot", at(0.0, 80.0)));
-            v.push(named(
-                text(theme, TextRole::Caption, "Great products sit where all three overlap.", Some(26.0), TextAlign::Left, Some(300.0)),
-                "Note",
-                at(-560.0, 260.0),
-            ));
+            p.put("Sweet spot icon", icon("sparkle", 62.0, accent, IconStyle::Fill), o.x, o.y - 82.0);
+            p.put("Sweet spot", weighted(text(theme, TextRole::Body, "Sweet spot", Some(28.0), TextAlign::Center, None), 700), o.x, o.y - 26.0);
         }
         LayoutKind::Pyramid => {
-            v.push(named(text(theme, TextRole::Heading, "What matters most", Some(64.0), TextAlign::Left, Some(560.0)), "Heading", at(-440.0, -110.0)));
-            v.push(named(
-                text(theme, TextRole::Body, "Start from the vision at the top. Every layer below holds up the one above it.", Some(28.0), TextAlign::Left, Some(560.0)),
-                "Body",
-                at(-440.0, 90.0),
-            ));
+            p.text("Heading", TextRole::Heading, "What matters most", 80.0, LEFT, -90.0, 560.0);
+            p.text("Body", TextRole::Subtitle, "Start from the vision at the top. Every layer below holds up the one above it.", 36.0, LEFT, 90.0, 520.0);
             for (i, label) in ["Vision", "Strategy", "Goals", "Daily work"].iter().enumerate() {
-                let (w, y) = (250.0 + i as f64 * 160.0, -246.0 + i as f64 * 164.0);
-                v.push(named(rect(w, 150.0, 22.0, tint(a[i], 0x40)), &format!("Tier {}", i + 1), at(380.0, y)));
-                v.push(named(text(theme, TextRole::Heading, label, Some(34.0), TextAlign::Center, None), "Tier label", at(380.0, y)));
+                let (w, y) = (300.0 + i as f64 * 150.0, -285.0 + i as f64 * 190.0);
+                let fill = if i == 0 { accent } else { wash(theme, 0x1E - 5 * i as u8) };
+                p.put(&format!("Tier {}", i + 1), rect(w, 178.0, 0.0, fill), 340.0, y);
+                let label = weighted(text(theme, TextRole::Heading, label, Some(46.0), TextAlign::Center, None), 700);
+                p.put("Tier label", if i == 0 { inked(label, accent) } else { label }, 340.0, y);
+            }
+        }
+        LayoutKind::Timeline => {
+            p.heading("The road so far");
+            p.block("Line", LEFT, 57.0, RIGHT - LEFT, 6.0, 3.0, accent);
+            for (i, (year, label)) in [("2023", "First prototype"), ("2024", "Private beta"), ("2025", "Public launch"), ("2026", "What’s next")].iter().enumerate() {
+                let (x, w) = column(i, 4, 40.0);
+                p.put("Milestone", circle(44.0, Some(accent), Some((theme.background, 10.0))), x + 22.0, 60.0);
+                p.figure("Year", year, 100.0, x, -40.0, w, None);
+                p.text("Milestone label", TextRole::Body, label, 38.0, x, 140.0, w);
             }
         }
         LayoutKind::Process => {
-            v.push(named(text(theme, TextRole::Heading, "How it works", Some(60.0), TextAlign::Center, None), "Heading", at(0.0, -340.0)));
+            p.heading("How it works");
             let steps = [
                 ("magnifying-glass", "Discover", "Listen to users and map the problem."),
                 ("lightbulb", "Design", "Sketch options and pick the strongest."),
                 ("gear", "Build", "Ship small, testable increments."),
                 ("rocket-launch", "Launch", "Release, measure and iterate."),
             ];
+            let d = 150.0;
+            let (last, _) = column(3, 4, 56.0);
+            p.block("Line", LEFT + d / 2.0, -83.0, last - LEFT, 6.0, 0.0, tint(ink, 0x66));
             for (i, (glyph, title, body)) in steps.iter().enumerate() {
-                let x = -540.0 + i as f64 * 360.0;
-                v.push(named(weighted(text(theme, TextRole::Caption, &format!("STEP {:02}", i + 1), Some(22.0), TextAlign::Center, None), 700), "Step label", at(x, -220.0)));
-                v.push(named(circle(130.0, Some(tint(a[i], 0x26)), None), "Icon badge", at(x, -110.0)));
-                v.push(named(icon(glyph, 64.0, a[i], IconStyle::Fill), &format!("Icon {}", i + 1), at(x, -110.0)));
-                if i < steps.len() - 1 {
-                    v.push(named(icon("arrow-right", 44.0, tint(theme.muted, 0xB0), IconStyle::Bold), "Arrow", at(x + 180.0, -110.0)));
-                }
-                v.push(shadowed(named(card(theme, 310.0, 260.0), &format!("Card {}", i + 1), at(x, 150.0)), Shadow::soft()));
-                v.push(named(text(theme, TextRole::Heading, title, Some(38.0), TextAlign::Center, None), "Card title", at(x, 75.0)));
-                v.push(named(text(theme, TextRole::Body, body, Some(24.0), TextAlign::Center, Some(250.0)), "Card body", at(x, 180.0)));
+                let (x, w) = column(i, 4, 56.0);
+                p.put("Step badge", circle(d, Some(accent), Some((theme.background, 14.0))), x + d / 2.0, -80.0);
+                p.put(&format!("Icon {}", i + 1), icon(glyph, 72.0, ink_on(accent), IconStyle::Fill), x + d / 2.0, -80.0);
+                p.text("Step label", TextRole::Caption, &format!("Step {}", i + 1), 30.0, x, 45.0, w);
+                p.text("Card title", TextRole::Heading, title, 52.0, x, 98.0, w);
+                p.text("Card body", TextRole::Body, body, 32.0, x, 195.0, w);
             }
         }
         LayoutKind::Staircase => {
-            v.push(named(text(theme, TextRole::Heading, "Step by step", Some(64.0), TextAlign::Left, Some(700.0)), "Heading", at(-400.0, -345.0)));
-            v.push(named(text(theme, TextRole::Subtitle, "Each step builds on the last.", Some(30.0), TextAlign::Left, Some(700.0)), "Subtitle", at(-400.0, -270.0)));
+            p.text("Heading", TextRole::Heading, "Step by step", 80.0, LEFT, -350.0, 800.0);
+            p.text("Subtitle", TextRole::Subtitle, "Each step builds on the last.", 38.0, LEFT, -270.0, 800.0);
             let steps = [("Idea", "Sketch it"), ("Prototype", "Make it real"), ("Pilot", "Test with users"), ("Launch", "Ship it"), ("Scale", "Grow it")];
+            let w = LAYOUT_W / steps.len() as f64;
             for (i, (title, body)) in steps.iter().enumerate() {
-                let (x, h) = (-560.0 + i as f64 * 280.0, 140.0 + i as f64 * 100.0);
-                let top = 400.0 - h;
-                v.push(named(rect(250.0, h, 18.0, tint(a[0], 0x28 + i as u8 * 0x20)), &format!("Step {}", i + 1), at(x, 400.0 - h / 2.0)));
-                v.push(named(text(theme, TextRole::Heading, title, Some(34.0), TextAlign::Center, None), "Step title", at(x, top + 45.0)));
-                v.push(named(text(theme, TextRole::Body, body, Some(22.0), TextAlign::Center, Some(220.0)), "Step body", at(x, top + 92.0)));
+                let (x, h) = (-LAYOUT_W / 2.0 + w * i as f64, 220.0 + i as f64 * 115.0);
+                let top = 450.0 - h;
+                let last = i + 1 == steps.len();
+                p.block(&format!("Step {}", i + 1), x, top, w, h, 0.0, if last { accent } else { wash(theme, 0x0C + 4 * i as u8) });
+                p.text("Step title", TextRole::Heading, title, 48.0, x + 36.0, top + 66.0, w - 56.0);
+                p.text("Step body", TextRole::Body, body, 32.0, x + 36.0, top + 126.0, w - 56.0);
+                if last {
+                    for e in p.out.iter_mut().rev().take(2) {
+                        e.kind = inked(e.kind.clone(), accent);
+                        e.kind = weighted(e.kind.clone(), if e.name == "Step body" { 600 } else { 700 });
+                    }
+                }
             }
-            v.push(named(icon("flag-banner", 84.0, a[1], IconStyle::Fill), "Flag", at(575.0, -200.0)));
+            p.icon("Flag", "flag-banner", 90.0, 800.0 - w + 36.0, 360.0, ink_on(accent));
         }
         LayoutKind::WindingRoad => {
-            v.push(named(text(theme, TextRole::Heading, "Our journey", Some(60.0), TextAlign::Center, None), "Heading", at(0.0, -375.0)));
+            p.heading("Our journey");
             let stops = [("2022", "The spark"), ("2023", "First customers"), ("2024", "Series A"), ("2025", "Going global"), ("2026", "What’s next")];
-            let pos = |k: usize| DVec2::new(-600.0 + k as f64 * 300.0, if k.is_multiple_of(2) { -40.0 } else { 170.0 });
-            // The road: an eased S-curve of dots through every stop.
-            let mut points = vec![DVec2::new(-740.0, 170.0)];
+            let pos = |k: usize| DVec2::new(-584.0 + k as f64 * 292.0, if k.is_multiple_of(2) { -20.0 } else { 130.0 });
+            // The road: an eased S-curve through every stop.
+            let mut points = vec![DVec2::new(-780.0, 130.0)];
             points.extend((0..stops.len()).map(pos));
-            points.push(DVec2::new(740.0, 170.0));
+            points.push(DVec2::new(780.0, 130.0));
+            const PIECES: usize = 8;
             for w in points.windows(2) {
-                for s in 1..10 {
-                    let t = s as f64 / 10.0;
-                    let x = w[0].x + (w[1].x - w[0].x) * t;
-                    let y = w[0].y + (w[1].y - w[0].y) * (1.0 - (std::f64::consts::PI * t).cos()) / 2.0;
-                    v.push(named(circle(16.0, Some(tint(theme.muted, 0x80)), None), "Road", at(x, y)));
+                let on = |s: usize| {
+                    let t = s as f64 / PIECES as f64;
+                    DVec2::new(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * (1.0 - (std::f64::consts::PI * t).cos()) / 2.0)
+                };
+                for s in 0..PIECES {
+                    let (a, b) = (on(s), on(s + 1));
+                    let (d, mid) = (b - a, (a + b) / 2.0);
+                    p.out.push(named(rect(d.length() + 26.0, 26.0, 13.0, accent), "Road", turned(mid.x, mid.y, d.to_angle().to_degrees())));
                 }
             }
             for (k, (year, label)) in stops.iter().enumerate() {
-                let p = pos(k);
-                let up = k.is_multiple_of(2);
-                v.push(named(circle(60.0, Some(a[k % 4]), Some((theme.background, 8.0))), "Milestone", at(p.x, p.y)));
-                let (year_y, label_y) = if up { (p.y - 150.0, p.y - 92.0) } else { (p.y + 85.0, p.y + 140.0) };
-                v.push(named(text(theme, TextRole::Heading, year, Some(44.0), TextAlign::Center, None), "Year", at(p.x, year_y)));
-                v.push(named(text(theme, TextRole::Body, label, Some(26.0), TextAlign::Center, Some(270.0)), "Milestone label", at(p.x, label_y)));
+                let q = pos(k);
+                p.put("Milestone", circle(76.0, Some(theme.background), Some((accent, 12.0))), q.x, q.y);
+                let (year_y, label_y) = if k.is_multiple_of(2) { (q.y - 152.0, q.y - 86.0) } else { (q.y + 92.0, q.y + 156.0) };
+                p.put("Year", figure(theme, year, 76.0, TextAlign::Center, None, None), q.x, year_y);
+                p.put("Milestone label", text(theme, TextRole::Body, label, Some(34.0), TextAlign::Center, Some(300.0)), q.x, label_y);
             }
         }
     }
-    v
+    p.out
 }
+
+/// The rows of the agenda layout; the lecture template puts slides in them.
+pub(crate) const AGENDA_TOP: f64 = -220.0;
+pub(crate) const AGENDA_ROW: f64 = 152.0;
 
 /// Places a layout as a new frame on the canvas: the frame is centred at
 /// `center` with world `width` and `rotation` (degrees). Returns the frame id.

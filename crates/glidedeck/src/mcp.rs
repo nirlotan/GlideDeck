@@ -9,6 +9,8 @@
 //! changes immediately, so whatever an assistant builds can be opened, edited
 //! and presented in the GlideDeck editor afterwards.
 
+use crate::infographic::InfographicStyle;
+use glide_core::outline::{parse, Bullet, Outline};
 use crate::layouts::{layout_elements, place_layout, slot_after, LayoutKind, LAYOUT_W};
 use crate::templates::{build_template_themed, Template};
 use anyhow::{bail, Context, Result};
@@ -27,7 +29,7 @@ show flies the camera between them. Every tool reads and writes a `.glide.json` 
 immediately, which the user can later open and edit in the GlideDeck app (or with `open_in_editor`). \
 Workflow: `catalog` → `create_presentation` (pick a template that fits the story) → `get_presentation` to see \
 each slide's placeholder text with element ids → `update_elements` to replace ALL placeholder text → \
-`add_slide` with a layout and its text fields for more slides → `render_slide` to check every slide visually → \
+`add_slide` with a layout and its text fields for more slides, or `add_infographic` to turn 2 to 8 bullets into a designed slide → `render_slide` to check every slide visually → \
 `export_pptx` / `export_pdf` if the user wants PowerPoint or PDF, or `export_html` for a web page that plays the show in a browser with every effect intact. To show a YouTube, Vimeo or Loom video on a slide, use `add_web_video`. To start from an existing PowerPoint file, use `import_pptx`, then `arrange_slides` to give it a zooming path. Keep slide text short: one idea per slide. \
 HOUSE STYLE: GlideDeck's own look is the Darkroom theme: a flat graphite canvas, bone-white type and ONE signal \
 yellow, with no gradients, glows or glass. Daylight is its light twin (cool white, cobalt accent) for bright rooms and \
@@ -159,6 +161,8 @@ impl Server {
                 Ok(vec![text_json(&self.summary(&doc, &path))])
             }
             "add_slide" => self.add_slide(args),
+            "add_infographic" => self.add_infographic(args),
+            "restyle_infographic" => self.restyle_infographic(args),
             "update_elements" => self.update_elements(args),
             "add_text" => self.add_text(args),
             "add_image" => self.add_image(args),
@@ -465,25 +469,80 @@ impl Server {
         Ok(vec![text_json(&summary)])
     }
 
+    /// Where a new slide goes: its place in the path (after the 1-based
+    /// `after_step`, or last) and its center, width and rotation on the canvas.
+    fn new_slide_slot(&mut self, doc: &Document, args: &Value) -> (usize, (DVec2, f64, f64)) {
+        let after = match args.get("after_step").and_then(Value::as_u64) {
+            Some(n) => (n as usize).min(doc.path.len()),
+            None => doc.path.len(),
+        };
+        let slot = match after.checked_sub(1).and_then(|i| doc.step_frame(i)) {
+            Some(f) => slot_after(doc, f),
+            None => {
+                let b = doc.elements.iter().fold(Aabb::EMPTY, |b, e| b.union(e.world_aabb(glide_render::local_size(self.text(), &e.kind))));
+                let start = if b.is_empty() { DVec2::ZERO } else { DVec2::new(b.max.x + LAYOUT_W * 0.65, b.center().y) };
+                (crate::layouts::free_spot(doc, start, LAYOUT_W, 0.0), LAYOUT_W, 0.0)
+            }
+        };
+        (after, slot)
+    }
+
+    fn add_infographic(&mut self, args: &Value) -> Result<Vec<Value>> {
+        let path = self.project_path(args, "path")?;
+        let mut doc = load(&path)?;
+        let style = find_infographic(str_arg(args, "style")?)?;
+        let outline = outline_arg(args, Outline::default())?;
+        let (after, slot) = self.new_slide_slot(&doc, args);
+        let theme = doc.theme.clone().unwrap_or_else(default_theme);
+        let frame_id = match crate::infographic::place(&mut doc, style, &outline, self.text(), slot) {
+            Ok(id) => id,
+            Err(why) => bail!(self.misfit(style, why, &outline, &theme)),
+        };
+        if let Some(name) = args.get("name").and_then(Value::as_str)
+            && let Some(f) = doc.get_mut(&frame_id)
+        {
+            f.name = name.to_owned();
+        }
+        doc.path.insert(after, Step::new(frame_id));
+        save(&doc, &path)?;
+        let slide = self.summary(&doc, &path)["slides"][after].clone();
+        Ok(vec![text_json(&json!({ "added": slide, "slides": doc.path.len() }))])
+    }
+
+    fn restyle_infographic(&mut self, args: &Value) -> Result<Vec<Value>> {
+        let path = self.project_path(args, "path")?;
+        let mut doc = load(&path)?;
+        let frame = slide_frame(&doc, args)?.id.clone();
+        let (now, outline) = crate::infographic::read(&doc, &frame).context("this slide is not an infographic; add one with `add_infographic`")?;
+        let style = match args.get("style").and_then(Value::as_str) {
+            Some(s) => find_infographic(s)?,
+            None => now,
+        };
+        let outline = outline_arg(args, outline)?;
+        let theme = doc.theme.clone().unwrap_or_else(default_theme);
+        if let Err(why) = crate::infographic::redraw(&mut doc, &frame, style, &outline, self.text(), &[]) {
+            bail!(self.misfit(style, why, &outline, &theme));
+        }
+        crate::anim::prune(&mut doc);
+        save(&doc, &path)?;
+        let step = doc.path.iter().position(|s| s.frame == frame).unwrap_or(0);
+        let slide = self.summary(&doc, &path)["slides"][step].clone();
+        Ok(vec![text_json(&json!({ "changed": slide, "style": style.id() }))])
+    }
+
+    /// Why a style can't show a list, and the styles that can.
+    fn misfit(&mut self, style: InfographicStyle, why: crate::infographic::Misfit, outline: &Outline, theme: &Theme) -> String {
+        let fits: Vec<String> = InfographicStyle::ALL.into_iter().filter(|s| crate::infographic::build(*s, outline, theme, self.text()).is_ok()).map(InfographicStyle::id).collect();
+        let others = if fits.is_empty() { "no style can hold this list; use 2 to 8 short bullets".to_owned() } else { format!("styles that fit this list: {}", fits.join(", ")) };
+        format!("{} can't show this list ({}, it has {}); {others}. Nothing was changed.", style.id(), why.reason().to_lowercase(), outline.bullets.len())
+    }
+
     fn add_slide(&mut self, args: &Value) -> Result<Vec<Value>> {
         let path = self.project_path(args, "path")?;
         let mut doc = load(&path)?;
         let kind = find_layout(str_arg(args, "layout")?)?;
         let theme = doc.theme.clone().unwrap_or_else(default_theme);
-        // After the requested slide (1-based), or after the last one.
-        let after = match args.get("after_step").and_then(Value::as_u64) {
-            Some(n) => (n as usize).min(doc.path.len()),
-            None => doc.path.len(),
-        };
-        let anchor = after.checked_sub(1).and_then(|i| doc.step_frame(i)).cloned();
-        let (center, width, rotation) = match &anchor {
-            Some(f) => slot_after(&doc, f),
-            None => {
-                let b = doc.elements.iter().fold(Aabb::EMPTY, |b, e| b.union(e.world_aabb(glide_render::local_size(self.text(), &e.kind))));
-                let start = if b.is_empty() { DVec2::ZERO } else { DVec2::new(b.max.x + LAYOUT_W * 0.65, b.center().y) };
-                (crate::layouts::free_spot(&doc, start, LAYOUT_W, 0.0), LAYOUT_W, 0.0)
-            }
-        };
+        let (after, (center, width, rotation)) = self.new_slide_slot(&doc, args);
         let frame_id = place_layout(&mut doc, kind, &theme, center, width, rotation);
         if let Some(name) = args.get("name").and_then(Value::as_str)
             && let Some(f) = doc.get_mut(&frame_id)
@@ -911,7 +970,52 @@ fn layout_fields(kind: LayoutKind) -> (Value, Value) {
     (obj(texts), obj(icons))
 }
 
+fn find_infographic(s: &str) -> Result<InfographicStyle> {
+    InfographicStyle::from_id(s).with_context(|| format!("no infographic style {s:?}; use one of {}", InfographicStyle::ALL.map(InfographicStyle::id).join(", ")))
+}
+
+/// The heading and bullets in a call's arguments, on top of `base`.
+fn outline_arg(args: &Value, base: Outline) -> Result<Outline> {
+    let mut outline = base;
+    match args.get("bullets") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(list)) => {
+            let read = parse(list);
+            if !read.title.is_empty() {
+                outline.title = read.title;
+            }
+            outline.bullets = read.bullets;
+        }
+        Some(Value::Array(items)) => {
+            outline.bullets = items
+                .iter()
+                .map(|item| match item {
+                    Value::String(line) => parse(&format!("- {}", line.replace('\n', " "))).bullets.into_iter().next().context("a bullet is empty"),
+                    _ => serde_json::from_value::<Bullet>(item.clone()).context("each bullet is a string or {title, text, icon}"),
+                })
+                .collect::<Result<_>>()?;
+        }
+        Some(_) => bail!("`bullets` must be a list, or text with one bullet per line"),
+    }
+    if let Some(title) = args.get("title").and_then(Value::as_str) {
+        outline.title = title.trim().to_owned();
+    }
+    for b in &outline.bullets {
+        if b.title.trim().is_empty() && b.text.trim().is_empty() {
+            bail!("a bullet is empty");
+        }
+        if let Some(icon) = &b.icon {
+            check_icon(icon)?;
+        }
+    }
+    Ok(outline)
+}
+
 fn catalog() -> Value {
+    let infographics: Vec<Value> = InfographicStyle::ALL
+        .into_iter()
+        .map(|s| json!({ "id": s.id(), "name": s.label(), "description": s.blurb(), "min_bullets": s.range().0, "max_bullets": s.range().1 }))
+        .collect();
     let templates: Vec<Value> = Template::ALL
         .into_iter()
         .map(|t| json!({ "id": template_id(t), "name": t.label(), "category": t.category(), "description": t.blurb() }))
@@ -951,6 +1055,7 @@ fn catalog() -> Value {
     json!({
         "templates": templates,
         "layouts": layouts,
+        "infographics": infographics,
         "themes": themes,
         "house_style": {
             "dark": HOUSE_DARK,
@@ -1024,6 +1129,27 @@ fn on_slide(frame: &Element, local: DVec2, scale: f64) -> Transform {
     let k = frame_w / LAYOUT_W;
     let p = frame.transform.affine().transform_point2(local * k);
     Transform { x: p.x, y: p.y, scale: frame.transform.scale * k * scale, rotation: frame.transform.rotation }
+}
+
+fn infographic_style_prop() -> Value {
+    json!({ "type": "string", "enum": InfographicStyle::ALL.map(InfographicStyle::id) })
+}
+
+fn bullets_prop() -> Value {
+    json!({
+        "description": "2 to 8 bullets in order: strings (\"Title: text\") or objects. Keep titles to a few words and texts to one short sentence.",
+        "anyOf": [
+            { "type": "array", "items": { "anyOf": [
+                { "type": "string" },
+                { "type": "object", "properties": {
+                    "title": { "type": "string" },
+                    "text": { "type": "string" },
+                    "icon": { "type": "string", "description": "Phosphor icon name (see `search_icons`)." },
+                } },
+            ] } },
+            { "type": "string", "description": "A list as text, one bullet per line." },
+        ],
+    })
 }
 
 /// The smallest frame containing an element's center.
@@ -1177,6 +1303,25 @@ fn tool_definitions() -> Vec<Value> {
                 "after_step": { "type": "integer", "description": "1-based slide to insert after; 0 inserts first. Default: last." },
                 "name": { "type": "string", "description": "Slide name shown in the slide list." },
             }), &["path", "layout"], false),
+        tool("add_infographic", "Turn bullets into an infographic slide",
+            "Adds a slide that shows a list of bullets as a designed infographic in the presentation's theme, instead of plain bullet text. Styles (see `catalog`): metro-line for steps in order, bloom for equal parts, sunrise for one theme and its points, skyline for growth, folders for topics, number-wall for bullets with figures, poster for words only, bubbles for priorities (biggest first). Three keep the order but give every point the same weight, for lists with no hierarchy: chapters (numbered columns), chain (linked rings), switchback (a winding path, 4 to 8 points). Icons are chosen from the words unless given. Text shrinks to fit; if a list doesn't suit a style the error names styles that fit.",
+            json!({
+                "path": path_prop(),
+                "style": infographic_style_prop(),
+                "title": { "type": "string", "description": "The slide's heading." },
+                "bullets": bullets_prop(),
+                "after_step": { "type": "integer", "description": "1-based slide to insert after; 0 inserts first. Default: last." },
+                "name": { "type": "string", "description": "Slide name shown in the slide list. Default: the heading." },
+            }), &["path", "style", "bullets"], false),
+        tool("restyle_infographic", "Change an infographic slide",
+            "Redraws an infographic slide in another style, or with another heading or bullets. What you leave out stays as it is on the slide, including edited text and swapped icons. Animations stay with the words and icons that remain.",
+            json!({
+                "path": path_prop(),
+                "step": { "type": "integer", "description": "1-based slide; default: the last one." },
+                "style": infographic_style_prop(),
+                "title": { "type": "string" },
+                "bullets": bullets_prop(),
+            }), &["path"], false),
         tool("update_elements", "Update text, icons or colors",
             "Changes elements by id: `text` for text boxes (use \\n for new paragraphs; with `markdown: true`, **bold**, *italic*, __underline__ and ~~strike~~ become formatting), `icon` for icons, `color` (#RRGGBB) for text, icons and shapes, `font` (a family from `list_fonts`) for text boxes, `parallax` for depth in the show (0.3–0.7 far backdrop that drifts slower, negative = near, moves faster).",
             json!({
@@ -1343,7 +1488,7 @@ mod tests {
         assert!(s.handle(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none(), "notifications get no reply");
         let tools = call(&mut s, 2, "tools/list", json!({}));
         let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        for expected in ["catalog", "create_presentation", "add_slide", "update_elements", "render_slide", "export_pptx", "export_pdf", "export_html", "list_fonts", "add_font", "add_web_video", "import_pptx", "arrange_slides", "animate", "auto_animate", "set_transitions", "set_notes", "clear_animations", "save_as", "open_in_editor"] {
+        for expected in ["catalog", "create_presentation", "add_slide", "add_infographic", "restyle_infographic", "update_elements", "render_slide", "export_pptx", "export_pdf", "export_html", "list_fonts", "add_font", "add_web_video", "import_pptx", "arrange_slides", "animate", "auto_animate", "set_transitions", "set_notes", "clear_animations", "save_as", "open_in_editor"] {
             assert!(names.contains(&expected), "{expected} in {names:?}");
         }
         let unknown = call(&mut s, 3, "nope", json!({}));
@@ -1361,6 +1506,50 @@ mod tests {
         }
         assert_eq!(layout_id(LayoutKind::HubSpokes), "hub-spokes");
         assert_eq!(layout_id(LayoutKind::ImageText), "image-text");
+    }
+
+    #[test]
+    fn bullets_become_an_infographic_and_change_style() {
+        let dir = std::env::temp_dir().join(format!("glidedeck-mcp-info-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Server::new(dir.clone());
+        let mut run = |name: &str, args: Value| call(&mut s, 1, "tools/call", json!({ "name": name, "arguments": args }));
+        let read = |step: usize| {
+            let doc = Document::load(&dir.join("deck.glide.json")).unwrap();
+            crate::infographic::read(&doc, &doc.path[step].frame).unwrap()
+        };
+        tool_text(&run("create_presentation", json!({ "path": "deck", "template": "blank" })));
+        let cat: Value = serde_json::from_str(&tool_text(&run("catalog", json!({})))).unwrap();
+        assert_eq!(cat["infographics"].as_array().unwrap().len(), InfographicStyle::ALL.len());
+
+        tool_text(&run("add_infographic", json!({ "path": "deck", "style": "metro-line", "title": "Plan", "bullets": ["Build: in June", { "title": "Test", "text": "in July", "icon": "acorn" }, "Ship"] })));
+        let (style, outline) = read(1);
+        assert_eq!((style, outline.title.as_str(), outline.bullets.len()), (InfographicStyle::MetroLine, "Plan", 3));
+        assert_eq!((outline.bullets[0].text.as_str(), outline.bullets[1].icon.as_deref()), ("in June", Some("acorn")));
+
+        tool_text(&run("add_infographic", json!({ "path": "deck", "style": "poster", "bullets": "# From text\n- One\n- Two", "after_step": 0 })));
+        assert_eq!(read(0).1.title, "From text");
+
+        tool_text(&run("restyle_infographic", json!({ "path": "deck", "step": 3, "style": "Number wall" })));
+        assert_eq!(read(2), (InfographicStyle::NumberWall, outline));
+        tool_text(&run("restyle_infographic", json!({ "path": "deck", "step": 3, "title": "New plan" })));
+        assert_eq!((read(2).0, read(2).1.title.as_str()), (InfographicStyle::NumberWall, "New plan"));
+
+        // Mistakes are explained and change nothing.
+        let before = std::fs::read(dir.join("deck.glide.json")).unwrap();
+        for (name, args, says) in [
+            ("add_infographic", json!({ "path": "deck", "style": "skyline", "bullets": (0..8).map(|i| format!("Point {i}")).collect::<Vec<_>>() }), "number-wall"),
+            ("add_infographic", json!({ "path": "deck", "style": "pie", "bullets": ["A", "B"] }), "metro-line"),
+            ("add_infographic", json!({ "path": "deck", "style": "poster", "bullets": ["A", { "title": "B", "icon": "no-such" }] }), "no-such"),
+            ("add_infographic", json!({ "path": "deck", "style": "poster", "bullets": ["A", ""] }), "empty"),
+            ("restyle_infographic", json!({ "path": "deck", "step": 2, "style": "bloom" }), "not an infographic"),
+        ] {
+            let r = run(name, args);
+            assert_eq!(r["result"]["isError"], true, "{r}");
+            assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains(says), "{r}");
+        }
+        assert_eq!(std::fs::read(dir.join("deck.glide.json")).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

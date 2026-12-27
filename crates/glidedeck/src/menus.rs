@@ -169,9 +169,10 @@ pub fn menus(app: &GlideDeckApp, ctx: &egui::Context, native: bool) -> Vec<Menu>
     }
 
     let insert = vec![
-        letter(icon::FRAME_CORNERS, "Slide (draw one)", "F", Action::SetTool(Tool::Frame)),
-        cmd(icon::SELECTION, "Slide from this view", Some(SC_FRAME_VIEW), true, Action::FrameFromView),
-        cmd(icon::LAYOUT, "Slide layout…", Some(SC_LAYOUTS), true, Action::ShowLayouts),
+        cmd(icon::LAYOUT, "New slide…", Some(SC_LAYOUTS), true, Action::ShowLayouts),
+        cmd(icon::SPARKLE, "New infographic from a list…", Some(SC_INFOGRAPHIC), true, Action::ShowInfographic),
+        cmd(icon::SELECTION, "Empty slide from this view", Some(SC_FRAME_VIEW), true, Action::FrameFromView),
+        letter(icon::FRAME_CORNERS, "Empty slide (draw it)", "F", Action::SetTool(Tool::Frame)),
         Item::Separator,
         cmd(icon::TEXT_H_ONE, TextRole::Title.label(), None, true, Action::InsertText(TextRole::Title)),
         cmd(icon::TEXT_H_TWO, TextRole::Heading.label(), None, true, Action::InsertText(TextRole::Heading)),

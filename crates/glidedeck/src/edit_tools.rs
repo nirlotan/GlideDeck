@@ -538,7 +538,10 @@ pub fn context_menu(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Act
     }
     if !has_sel {
         ui.separator();
-        if item(ui, icon::SELECTION, "New slide from this view", sc(&SC_FRAME_VIEW), true) {
+        if item(ui, icon::LAYOUT, "New slide…", sc(&SC_LAYOUTS), true) {
+            out.push(Action::ShowLayouts);
+        }
+        if item(ui, icon::SELECTION, "Empty slide from this view", sc(&SC_FRAME_VIEW), true) {
             out.push(Action::FrameFromView);
         }
         if item(ui, icon::SELECTION_ALL, "Select all", sc(&SC_SELECT_ALL), true) {
@@ -576,6 +579,17 @@ pub fn context_menu(app: &mut GlideDeckApp, ui: &mut egui::Ui, out: &mut Vec<Act
         out.push(Action::SendToBack);
     }
     ui.separator();
+    if crate::infographic_ui::selected_infographic(app).is_some() {
+        if item(ui, icon::SPARKLE, "Change infographic…", None, true) {
+            out.push(Action::EditInfographic);
+        }
+        ui.separator();
+    } else if crate::infographic_ui::selected_list(app).is_some() {
+        if item(ui, icon::SPARKLE, "Turn into infographic…", None, true) {
+            out.push(Action::EditInfographic);
+        }
+        ui.separator();
+    }
     let linked = app.selection.first().and_then(|id| app.doc.get(id)).is_some_and(|e| e.link.is_some());
     if item(ui, icon::LINK, if linked { "Edit link…" } else { "Add link…" }, None, true) {
         out.push(Action::EditLink);

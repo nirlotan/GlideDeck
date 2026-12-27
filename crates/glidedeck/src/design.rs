@@ -355,6 +355,43 @@ mod tests {
     }
 
     #[test]
+    fn layouts_read_well_in_every_theme() {
+        let mut text = TextEngine::new();
+        let themes = glide_core::theme::builtin_themes();
+        let mut problems = Vec::new();
+        for (k, theme) in themes.iter().enumerate() {
+            for kind in LayoutKind::ALL {
+                let mut doc = Document::new("t");
+                glide_core::theme::apply_theme(&mut doc, theme);
+                let id = place_layout(&mut doc, kind, theme, DVec2::ZERO, LAYOUT_W, 0.0);
+                doc.path.push(glide_core::Step::new(id));
+                for (when, theme) in [("new", theme), ("after a change", &themes[(k + 5) % themes.len()])] {
+                    glide_core::theme::apply_theme(&mut doc, theme);
+                    for i in design_check(&doc, &mut text, std::path::Path::new("."), theme).iter().filter(|i| i.level == Level::Warning) {
+                        problems.push(format!("{kind:?} in {} ({when}): {} {}", theme.name, i.title, i.detail));
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+    }
+
+    /// Writes a deck of every layout to look at: `GLIDEDECK_SNAPSHOTS=<dir>`.
+    #[test]
+    fn sample_layouts() {
+        let Some(dir) = std::env::var_os("GLIDEDECK_SNAPSHOTS").map(std::path::PathBuf::from) else { return };
+        for theme in glide_core::theme::builtin_themes().iter().filter(|t| ["Darkroom", "Paper", "Editorial"].contains(&t.name.as_str())) {
+            let mut doc = Document::new(&theme.name);
+            glide_core::theme::apply_theme(&mut doc, theme);
+            for (i, kind) in LayoutKind::ALL.into_iter().enumerate() {
+                let id = place_layout(&mut doc, kind, theme, DVec2::new(i as f64 * 2000.0, 0.0), LAYOUT_W, 0.0);
+                doc.path.push(glide_core::Step::new(id));
+            }
+            std::fs::write(dir.join(format!("layouts-{}.glide.json", theme.name.to_lowercase())), serde_json::to_string(&doc).unwrap()).unwrap();
+        }
+    }
+
+    #[test]
     fn align_and_distribute() {
         let mut doc = Document::new("t");
         let mut text = TextEngine::new();

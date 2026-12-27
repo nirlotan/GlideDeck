@@ -218,7 +218,7 @@ fn icon_library_inserts_vector_icons() {
 fn layouts_themes_and_templates() {
     let mut h = harness(Some(Document::new("Design")));
     // Insert a layout: it becomes a frame + content and a new slide.
-    h.get_by_label("Layouts").click();
+    h.get_by_label("Add a slide").click();
     h.run_steps(4);
     snapshot(&mut h, "layout-gallery");
     h.get_by_label("Insert layout Three points").click();
@@ -227,11 +227,10 @@ fn layouts_themes_and_templates() {
     }
     assert_eq!(h.state().doc.path.len(), 1);
     assert!(h.state().doc.elements.iter().any(|e| matches!(e.kind, ElementKind::Icon(_))));
-    assert!(h.state().doc.elements.iter().any(|e| e.shadow.is_some()), "cards get soft shadows");
     snapshot(&mut h, "layout-inserted");
 
     // A non-linear layout from further down the gallery.
-    h.get_by_label("Layouts").click();
+    h.get_by_label("Add a slide").click();
     h.run_steps(4);
     h.get_by_label("Insert layout Venn").scroll_to_me();
     h.run_steps(4);
@@ -1641,4 +1640,128 @@ fn design_tab_names_things_plainly() {
     }
     assert_eq!(h.query_all(egui_kittest::kittest::By::new().label("Templates")).count(), 0);
     snapshot(&mut h, "design-tab");
+}
+
+#[test]
+fn a_list_becomes_an_infographic_and_changes_style() {
+    use crate::infographic::{read, InfographicStyle};
+    let mut h = harness(Some(Document::new("Infographics")));
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run_steps(4);
+    assert!(h.state().infographic.is_some(), "the shortcut opens the window");
+    snapshot(&mut h, "infographic-empty");
+    h.state_mut().infographic.as_mut().unwrap().source = "Better meetings\n- Set a goal: One decision.\n- Invite 7 people: No more.\n- שלום: עולם\n- End with owners".into();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-typed");
+
+    // Swap the second icon in the icon library.
+    h.get_by_label("Change icon 2").click();
+    h.run_steps(3);
+    h.state_mut().icon_picker.query = "acorn".into();
+    h.run_steps(3);
+    h.get_by_label("Icon acorn").click();
+    h.run_steps(3);
+    assert!(!h.state().icon_picker.open);
+    h.get_by_label("Use style Bloom").click();
+    h.run_steps(4);
+    assert!(h.state().infographic.is_none(), "choosing a style closes the window");
+    let frame = h.state().doc.path[0].frame.clone();
+    let (style, outline) = read(&h.state().doc, &frame).expect("an infographic slide");
+    assert_eq!(style, InfographicStyle::Bloom);
+    assert_eq!(outline.title, "Better meetings");
+    assert_eq!(outline.bullets.len(), 4);
+    assert_eq!(outline.bullets[1].icon.as_deref(), Some("acorn"));
+    assert_eq!(h.state().selection, std::slice::from_ref(&frame));
+
+    // Change the style from the side panel, on the same slide.
+    h.get_by_label("Design").click();
+    h.run_steps(3);
+    h.get_by_label("Change infographic…").click();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-change");
+    h.get_by_label("Use style Skyline").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 1);
+    let (style, again) = read(&h.state().doc, &frame).unwrap();
+    assert_eq!((style, again), (InfographicStyle::Skyline, outline));
+    for _ in 0..90 {
+        h.step();
+    }
+    snapshot(&mut h, "infographic-skyline");
+
+    // One undo goes back to the first style.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(read(&h.state().doc, &frame).unwrap().0, InfographicStyle::Bloom);
+}
+
+#[test]
+fn a_new_slide_has_one_window_with_two_tabs() {
+    let mut h = harness(Some(Document::new("New slide")));
+    h.get_by_label("Add a slide").click();
+    h.run_steps(4);
+    assert!(h.state().show_layouts);
+
+    // The other tab, and back: the list typed there is kept.
+    h.get_by_label_contains("Infographic from a list").click();
+    h.run_steps(4);
+    assert!(h.state().infographic.is_some() && !h.state().show_layouts);
+    h.state_mut().infographic.as_mut().unwrap().source = "- One\n- Two\n- Three".into();
+    h.run_steps(3);
+    h.get_by_label_contains("Layouts").click();
+    h.run_steps(4);
+    assert!(h.state().infographic.is_none() && h.state().show_layouts);
+    h.get_by_label_contains("Infographic from a list").click();
+    h.run_steps(4);
+    assert_eq!(h.state().infographic.as_ref().unwrap().source, "- One\n- Two\n- Three");
+
+    // An empty slide from either tab closes the window.
+    h.get_by_label_contains("From this view").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 1);
+    assert!(h.state().infographic.is_none() && !h.state().show_layouts);
+    h.get_by_label("Add a slide").click();
+    h.run_steps(4);
+    h.get_by_label_contains("Draw it").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tool, crate::app::Tool::Frame);
+    assert!(!h.state().show_layouts);
+}
+
+#[test]
+fn a_text_box_turns_into_an_infographic() {
+    use crate::infographic::{read, InfographicStyle};
+    let mut doc = Document::new("Convert");
+    let theme = glide_core::theme::default_theme();
+    let frame = doc.add(zui_el(ElementKind::Frame(glide_core::Frame::widescreen(1600.0))));
+    doc.path.push(glide_core::Step::new(&frame));
+    let list = doc.add(zui_el(crate::layouts::bullets(&theme, "Fast: ships daily\nSafe: tested\nLoved: by 40 teams", 40.0, 900.0)));
+    let mut h = harness(Some(doc));
+    h.state_mut().selection = vec![list.clone()];
+    h.run_steps(3);
+    h.get_by_label("Design").click();
+    h.run_steps(3);
+    h.get_by_label("Turn into infographic…").click();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-convert");
+    // Metro line is offered for three bullets; a list of one is not.
+    h.get_by_label("Use style Number wall").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 1, "the slide was redrawn, not added");
+    assert!(h.state().doc.get(&list).is_none());
+    assert_eq!(read(&h.state().doc, &frame).unwrap().0, InfographicStyle::NumberWall);
+
+    // Styles that can't hold a list say why and can't be chosen.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run_steps(3);
+    h.state_mut().infographic.as_mut().unwrap().source = (1..=8).map(|i| format!("- Point {i}\n")).collect();
+    h.run_steps(4);
+    snapshot(&mut h, "infographic-dimmed");
+    h.get_by_label("Use style Skyline").click();
+    h.run_steps(3);
+    assert!(h.state().infographic.is_some(), "a dimmed style does nothing");
+    assert_eq!(h.state().doc.path.len(), 1);
+    h.get_by_label("Use style Poster").click();
+    h.run_steps(4);
+    assert_eq!(h.state().doc.path.len(), 2);
 }

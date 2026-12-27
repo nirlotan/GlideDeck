@@ -281,6 +281,12 @@ fn carousel(doc: &mut Document, theme: &Theme, te: &mut TextEngine) {
         retitle_all(doc, &id, edits);
         ids.push(id);
     }
+    // The picture fills its half of the slide: round it like the card.
+    for e in doc.elements.iter_mut().filter(|e| e.name == "Image placeholder") {
+        if let ElementKind::Rect(r) = &mut e.kind {
+            r.corner_radius = 44.0;
+        }
+    }
     doc.path = ids.iter().map(Step::new).collect();
     let opts = crate::arrange::ArrangeOptions { spacing: 0.32, tilt: false, trail: true, overview: true };
     if crate::arrange::arrange(doc, crate::arrange::Arrangement::Carousel, &opts).is_err() {
@@ -340,6 +346,14 @@ fn journey(doc: &mut Document, theme: &Theme, te: &mut TextEngine, path: &mut Ve
         let (a, b) = (DVec2::new(w[0].1, w[0].2), DVec2::new(w[1].1, w[1].2));
         for k in 1..12 {
             let p = a.lerp(b, k as f64 / 12.0) + DVec2::new(0.0, (k as f64 / 12.0 * std::f64::consts::PI).sin() * 260.0);
+            // Not where a slide is: the road leads up to it, not across its words.
+            let on_a_slide = stops.iter().any(|(_, x, y, rot)| {
+                let d = DVec2::from_angle(-f64::to_radians(*rot)).rotate(p - DVec2::new(*x, *y));
+                d.x.abs() < 720.0 && d.y.abs() < 410.0
+            });
+            if on_a_slide {
+                continue;
+            }
             doc.add(named(circle(26.0, Some(tint(theme.accents[0], 0x90)), None), "Road", at(p.x, p.y)));
         }
     }
@@ -389,7 +403,7 @@ fn lecture(doc: &mut Document, theme: &Theme, path: &mut Vec<String>) {
     // Each agenda item hides a nested slide, 1/20th the size, next to it.
     let kinds = [LayoutKind::Section, LayoutKind::ImageText, LayoutKind::BigNumber, LayoutKind::Quote];
     for (i, kind) in kinds.into_iter().enumerate() {
-        let pos = DVec2::new(700.0, -195.0 + i as f64 * 130.0);
+        let pos = DVec2::new(670.0, crate::layouts::AGENDA_TOP + crate::layouts::AGENDA_ROW * (i as f64 + 0.5));
         let id = place_layout(doc, kind, theme, pos, 80.0, 0.0);
         if kind == LayoutKind::Section {
             retitle(doc, &id, "Number", &format!("0{}", i + 1));

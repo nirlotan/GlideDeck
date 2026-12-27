@@ -2,7 +2,7 @@
 //! design check. Template and layout previews are rendered by the real canvas
 //! renderer, so what you see is exactly what you get.
 
-use crate::app::{Action, GlideDeckApp};
+use crate::app::{Action, GlideDeckApp, SC_FRAME_VIEW, SC_INFOGRAPHIC, SC_LAYOUTS};
 use crate::design::{self, Fix, Issue, LayoutKind, Level, Template};
 use crate::theme::{self as ui_theme, icon};
 use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Sense, StrokeKind};
@@ -16,6 +16,8 @@ use glide_render::{RenderOptions, RenderTarget, TextEngine, ICONS};
 #[derive(Default)]
 pub struct Previews {
     items: HashMap<String, (RenderTarget, egui::TextureId)>,
+    /// What each changing preview was last drawn from.
+    stamps: HashMap<String, u64>,
 }
 
 pub struct IconPicker {
@@ -25,11 +27,13 @@ pub struct IconPicker {
     pub color: Option<Color>,
     /// When set, picking replaces this icon element's glyph.
     pub replace: Option<String>,
+    /// When set, picking gives this bullet of the infographic window its icon.
+    pub bullet: Option<usize>,
 }
 
 impl Default for IconPicker {
     fn default() -> Self {
-        IconPicker { open: false, query: String::new(), style: IconStyle::Regular, color: None, replace: None }
+        IconPicker { open: false, query: String::new(), style: IconStyle::Regular, color: None, replace: None, bullet: None }
     }
 }
 
@@ -91,7 +95,26 @@ fn preview(
     Some(tex)
 }
 
-fn card_frame(ui: &mut egui::Ui, rect: egui::Rect, hovered: bool, selected: bool) {
+/// A [`preview`] of something that changes: drawn again when `stamp` does.
+pub(crate) fn live_preview(
+    app: &mut GlideDeckApp,
+    frame: &eframe::Frame,
+    key: &str,
+    stamp: u64,
+    size: egui::Vec2,
+    ppp: f32,
+    build: impl FnOnce(&mut TextEngine) -> Document,
+) -> Option<egui::TextureId> {
+    if app.previews.stamps.insert(key.to_owned(), stamp) != Some(stamp)
+        && let Some((_, old)) = app.previews.items.remove(key)
+        && let Some(rs) = frame.wgpu_render_state()
+    {
+        rs.renderer.write().free_texture(&old);
+    }
+    preview(app, frame, key, size, ppp, build)
+}
+
+pub(crate) fn card_frame(ui: &mut egui::Ui, rect: egui::Rect, hovered: bool, selected: bool) {
     let p = ui_theme::palette(ui.ctx());
     let stroke = if selected {
         egui::Stroke::new(2.0, p.accent)
@@ -216,7 +239,12 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
     if let Some(name) = picked {
         let style = app.icon_picker.style;
         let color = app.icon_picker.color.unwrap_or(theme.accents[0]);
+        let bullet = app.icon_picker.bullet.take();
         match app.icon_picker.replace.take() {
+            _ if bullet.is_some() => {
+                crate::infographic_ui::set_icon(app, bullet.unwrap_or_default(), name);
+                app.icon_picker.open = false;
+            }
             Some(id) => {
                 if let Some(glide_core::Element { kind: glide_core::ElementKind::Icon(i), .. }) = app.doc.get_mut(&id) {
                     i.name = name;
@@ -230,6 +258,7 @@ pub fn icon_picker(app: &mut GlideDeckApp, ctx: &egui::Context) {
     if !open {
         app.icon_picker.open = false;
         app.icon_picker.replace = None;
+        app.icon_picker.bullet = None;
     }
 }
 
@@ -296,6 +325,39 @@ pub fn template_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efr
 
 // --- layouts -------------------------------------------------------------------------
 
+/// The height of what the “New slide” window shows under its tabs.
+pub(crate) fn new_slide_height(ctx: &egui::Context) -> f32 {
+    (ctx.content_rect().height() * 0.72).min(600.0)
+}
+
+/// The top row of the “New slide” window: its two tabs, and the two ways to
+/// add an empty slide. Returns what to do when another one is chosen.
+pub(crate) fn new_slide_tabs(ui: &mut egui::Ui, layouts: bool) -> Option<Action> {
+    let mut out = None;
+    let ctx = ui.ctx().clone();
+    ui.horizontal(|ui| {
+        for (glyph, label, tip, current, action) in [
+            (icon::LAYOUT, "Layouts", &SC_LAYOUTS, layouts, Action::ShowLayouts),
+            (icon::SPARKLE, "Infographic from a list", &SC_INFOGRAPHIC, !layouts, Action::ShowInfographic),
+        ] {
+            let text = RichText::new(format!("{glyph}  {label}")).font(ui_theme::semibold(13.0));
+            if ui.add(egui::Button::selectable(current, text)).on_hover_text(crate::shell::key_text(&ctx, tip)).clicked() && !current {
+                out = Some(action);
+            }
+        }
+        ui.add_space(24.0);
+        ui.label(RichText::new("Or an empty one:").color(ui_theme::palette(&ctx).text_muted));
+        if ui.button(format!("{}  From this view", icon::SELECTION)).on_hover_text(format!("A slide of what you see now ({})", crate::shell::key_text(&ctx, &SC_FRAME_VIEW))).clicked() {
+            out = Some(Action::FrameFromView);
+        }
+        if ui.button(format!("{}  Draw it", icon::FRAME_CORNERS)).on_hover_text("Drag on the canvas to draw the slide (F)").clicked() {
+            out = Some(Action::SetTool(crate::app::Tool::Frame));
+        }
+    });
+    ui.add_space(6.0);
+    out
+}
+
 pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &eframe::Frame) -> Vec<Action> {
     let mut out = Vec::new();
     if !app.show_layouts {
@@ -303,21 +365,22 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
     }
     let ppp = ctx.pixels_per_point();
     let theme = app.theme();
-    let p = ui_theme::palette(ctx);
     let mut open = true;
-    egui::Window::new(RichText::new(format!("{}  Slide layouts", icon::LAYOUT)).font(ui_theme::semibold(15.0)))
+    let mut elsewhere = None;
+    egui::Window::new(RichText::new(format!("{}  New slide", icon::FRAME_CORNERS)).font(ui_theme::semibold(15.0)))
+        .id(egui::Id::new("layouts-window"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .default_pos(ctx.content_rect().left_top() + egui::vec2(260.0, 150.0))
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            ui.label(RichText::new(format!("Adds a ready-made slide next to the current one, styled with “{}”.", theme.name)).color(p.text_muted));
-            ui.add_space(4.0);
-            let size = egui::vec2(208.0, 117.0);
-            let cols = 4;
+            elsewhere = new_slide_tabs(ui, true);
+            let size = egui::vec2(236.0, 132.75);
+            let cols = (((ctx.content_rect().width() - 60.0) / (size.x + 12.0)).floor() as usize).clamp(1, 4);
+            let height = new_slide_height(ctx);
             egui::ScrollArea::vertical()
-                .max_height(ctx.content_rect().height() * 0.68)
-                .min_scrolled_height(ctx.content_rect().height() * 0.68)
+                .max_height(height)
+                .min_scrolled_height(height)
                 .auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(cols as f32 * (size.x + 12.0));
                 for category in LayoutKind::CATEGORIES {
@@ -355,9 +418,10 @@ pub fn layout_gallery(app: &mut GlideDeckApp, ctx: &egui::Context, frame: &efram
                 }
             });
         });
-    if !open {
+    if !open || matches!(elsewhere, Some(Action::FrameFromView | Action::SetTool(_))) {
         app.show_layouts = false;
     }
+    out.extend(elsewhere);
     out
 }
 
